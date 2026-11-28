@@ -1,12 +1,47 @@
 defmodule ASPCourse do
   @moduledoc false
-  @compile {:no_warn_undefined, [Kino.Download, Kino.DataTable, Kino.Layout, Kino.Markdown]}
+  @compile {:no_warn_undefined,
+            [Kino.Download, Kino.DataTable, Kino.FS, Kino.Layout, Kino.Markdown]}
 
   # Every notebook gets a writable copy. Re-evaluation cannot overwrite the course.
   def workspace(source \\ nil) do
-    target = Path.join(System.tmp_dir!(), "asp-course-#{System.unique_integer([:positive])}")
-    if source, do: File.cp_r!(source, target), else: File.mkdir_p!(target)
+    target =
+      Path.join(
+        System.tmp_dir!(),
+        "asp-course-#{System.pid()}-#{System.unique_integer([:positive])}"
+      )
+
+    cond do
+      is_nil(source) -> File.mkdir_p!(target)
+      File.dir?(source) -> File.cp_r!(source, target)
+      true -> copy_notebook_assets!(source, target)
+    end
+
     target
+  end
+
+  defp copy_notebook_assets!(source, target) do
+    archive = Kino.FS.file_path("course.zip") |> String.to_charlist()
+    prefix = "clingo_elixir-main/livebooks/assets/#{Path.basename(source)}/"
+
+    {:ok, entries} = :zip.list_dir(archive)
+
+    files =
+      for {:zip_file, name, _, _, _, _} <- entries,
+          path = to_string(name),
+          String.starts_with?(path, prefix) and not String.ends_with?(path, "/"),
+          do: name
+
+    if files == [], do: raise("Missing course files for #{Path.basename(source)}")
+
+    {:ok, contents} = :zip.extract(archive, [:memory, file_list: files])
+
+    for {name, data} <- contents do
+      relative = name |> to_string() |> String.replace_prefix(prefix, "")
+      path = Path.join(target, relative)
+      File.mkdir_p!(Path.dirname(path))
+      File.write!(path, data)
+    end
   end
 
   def write(dir, name, text) do
@@ -64,6 +99,7 @@ defmodule ASPCourse do
 
   def archive(dir, name) do
     dir = Path.expand(dir)
+
     files =
       Path.wildcard(Path.join(dir, "**/*"))
       |> Enum.filter(&File.regular?/1)

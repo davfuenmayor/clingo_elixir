@@ -1,3 +1,5 @@
+<!-- livebook:{"file_entries":[{"type":"url","name":"course.exs","url":"https://raw.githubusercontent.com/davfuenmayor/clingo_elixir/main/livebooks/support/course.exs"}]} -->
+
 # Incremental solving and changing inputs
 
 ```elixir
@@ -5,24 +7,17 @@ Mix.install([
   {:clingo_elixir, "~> 0.1.0"},
   {:kino, "== 0.19.0"}
 ])
+
+Kino.nothing()
 ```
 
 ## Introduction
 
 Reuse a control with external atoms and named program parts. Compare assumptions, permanent constraints and released inputs.
 
-Use a local Livebook **Standalone** runtime with Elixir 1.20 / OTP 29 on a
-[platform with an available bundle](../../README.md#platforms-and-installation).
-Setup installs Clingo's Elixir wrapper and Kino from Hex and downloads the
-matching native bundle. The examples use local data.
-
-Choose **Evaluate all**, or evaluate cells in order from the top. Worked examples
-check their stated answers; update those checks when editing ASP. Exercise
-templates are deliberately incomplete. File sections create disposable workspaces;
-download your edits before running their cleanup cell.
-
-New to Livebook? Start with the [launch guide](../intro.livemd).
-[Course contents](../README.md) · [Concept and API index](../CONCEPTS.md).
+Use the default **Standalone** runtime. Run Setup, then try the readiness
+query below. For runtime requirements and other lessons, see the
+[course index](../intro.livemd).
 
 - [Check your setup](#preliminaries-check-your-setup)
 - [Change inputs and ground new parts](#change-inputs-and-ground-new-parts)
@@ -35,7 +30,8 @@ confirms that the bundled clingo is running inside the notebook. Each solve
 closes its own native control; this check is safe to reevaluate.
 
 ```elixir
-Code.require_file(Path.expand("../support/course.exs", __DIR__))
+helper = Path.expand("../support/course.exs", __DIR__)
+Code.require_file(if File.regular?(helper), do: helper, else: Kino.FS.file_path("course.exs"))
 alias ASPCourse, as: Course
 alias Clingo.Control
 
@@ -71,7 +67,10 @@ Course.display(Enum.at(snapshots, 1))
 
 ### Ground a parameterized part deliberately
 
-add! stores source for a named part; ground! instantiates that part for supplied symbol arguments. Ground step(1), solve, then ground step(2) and solve again. Use fresh atom instances rather than redefining a grounded head.
+`add!` stores a template named `step` with parameter `t`. Grounding
+`step(1)` turns `seen(t)` into `seen(1)`. Grounding `step(2)` adds
+`seen(2)` to the same control, so the second solve sees both atoms. Each
+call uses a fresh value of `t` to avoid redefining an existing head.
 
 ```elixir
 snapshots =
@@ -90,16 +89,24 @@ snapshots =
 Course.display(List.last(snapshots))
 ```
 
-### Try it yourself
+### Ground one more step
 
-Extend the part loop from 1..2 to 1..3. Predict all three snapshots.
+Extend the sequence to three steps. Each solve copies its result at that point in time.
 
-<details>
-<summary>Hint and expected result</summary>
+```elixir
+Clingo.with_control(fn control ->
+  Control.add!(control, "step", ["t"], "seen(t). #show seen/1.")
 
-Their shown sets contain seen(1); then seen(1), seen(2); then seen(1), seen(2), seen(3). Earlier copied snapshots do not gain later atoms.
+  for step <- 1..3 do
+    Control.ground!(control, [{"step", [Clingo.Symbol.number(step)]}])
+    result = Control.solve!(control)
+    %{step: step, shown: Enum.join(hd(result.models).shown, ", ")}
+  end
+end)
+|> Kino.DataTable.new()
+```
 
-</details>
+The last row shows all three atoms. The first row still shows only `seen(1)`.
 
 ## Reuse a control between solves
 
@@ -120,7 +127,7 @@ Clingo.with_control([models: :all], fn control ->
 end)
 ```
 
-> **Note.** Adding a. after grounding would redefine a head in clingo 5.8.2. Add :- not a. to constrain the existing choice program instead. Both steps share one scoped session.
+> **Note.** Adding a. after grounding would redefine a head in Clingo. Add :- not a. to constrain the existing choice program instead. Both steps share one scoped session.
 
 ```elixir
 Clingo.with_control([models: :all], fn control ->
@@ -157,3 +164,7 @@ Clingo.with_control([models: :all], fn control ->
   %{first: first, second: second, released: Control.solve!(control)}
 end)
 ```
+
+## Continue with
+
+[Inspection, ASPIF and native export](04-inspection-and-export.livemd)

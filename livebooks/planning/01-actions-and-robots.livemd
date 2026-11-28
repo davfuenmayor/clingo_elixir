@@ -1,3 +1,5 @@
+<!-- livebook:{"file_entries":[{"type":"url","name":"course.exs","url":"https://raw.githubusercontent.com/davfuenmayor/clingo_elixir/main/livebooks/support/course.exs"},{"type":"url","name":"course.zip","url":"https://codeload.github.com/davfuenmayor/clingo_elixir/zip/refs/heads/main"}]} -->
+
 # Actions, state transitions and robots
 
 ```elixir
@@ -5,24 +7,17 @@ Mix.install([
   {:clingo_elixir, "~> 0.1.0"},
   {:kino, "== 0.19.0"}
 ])
+
+Kino.nothing()
 ```
 
 ## Introduction
 
 Model change over a finite horizon, validate complete Hanoi plans, and extend the approach to pursuit and coordinated robots.
 
-Use a local Livebook **Standalone** runtime with Elixir 1.20 / OTP 29 on a
-[platform with an available bundle](../../README.md#platforms-and-installation).
-Setup installs Clingo's Elixir wrapper and Kino from Hex and downloads the
-matching native bundle. The examples use local data.
-
-Choose **Evaluate all**, or evaluate cells in order from the top. Worked examples
-check their stated answers; update those checks when editing ASP. Exercise
-templates are deliberately incomplete. File sections create disposable workspaces;
-download your edits before running their cleanup cell.
-
-New to Livebook? Start with the [launch guide](../intro.livemd).
-[Course contents](../README.md) · [Concept and API index](../CONCEPTS.md).
+Use the default **Standalone** runtime. Run Setup, then try the readiness
+query below. For runtime requirements and other lessons, see the
+[course index](../intro.livemd).
 
 - [Check your setup](#preliminaries-check-your-setup)
 - [Represent change and resource limits](#represent-change-and-resource-limits)
@@ -37,7 +32,8 @@ confirms that the bundled clingo is running inside the notebook. Each solve
 closes its own native control; this check is safe to reevaluate.
 
 ```elixir
-Code.require_file(Path.expand("../support/course.exs", __DIR__))
+helper = Path.expand("../support/course.exs", __DIR__)
+Code.require_file(if File.regular?(helper), do: helper, else: Kino.FS.file_path("course.exs"))
 alias ASPCourse, as: Course
 alias Clingo.Control
 
@@ -52,21 +48,22 @@ Use time-indexed states for planning, then prohibit scheduling overlap.
 
 ### Plan transitions between states
 
-The robot begins at the depot and must be at the lab at time 2. Its next location follows an edge from the previous location. Both depot→hall→lab and depot→yard→lab satisfy the goal. This is a complete small planning model; the robot project offers a larger exercise.
+`at(depot,0)` sets the starting state. At each step, choose one
+destination connected to the current location. The constraint requires
+the robot to be at the lab at step 2. One model describes a
+whole route, including the starting position. Both routes survive here.
 
 ```elixir
-result =
-  Clingo.solve!(
-    ~S"""
-    place(depot;hall;yard;lab). time(0..2).
-    edge(depot,hall). edge(hall,lab). edge(depot,yard). edge(yard,lab).
-    at(depot,0).
-    1 { at(To,Step+1) : edge(From,To) } 1 :- at(From,Step), time(Step), Step < 2.
-    :- not at(lab,2).
-    #show at/2.
-    """,
-    models: :all
-  )
+route = ~S"""
+place(depot;hall;yard;lab). time(0..2).
+edge(depot,hall). edge(hall,lab). edge(depot,yard). edge(yard,lab).
+at(depot,0).
+1 { at(To,Step+1) : edge(From,To) } 1 :- at(From,Step), time(Step), Step < 2.
+:- not at(lab,2).
+#show at/2.
+"""
+
+result = Clingo.solve!(route, models: :all)
 
 [["at(depot,0)", "at(hall,1)", "at(lab,2)"], ["at(depot,0)", "at(lab,2)", "at(yard,1)"]] =
   Enum.sort(Enum.map(result.models, & &1.shown))
@@ -79,16 +76,14 @@ Course.display(result)
 Two jobs each take one slot on the same machine. Exactly one slot is chosen per job; the constraint prevents simultaneous starts. There are two assignments. Longer durations require an overlap test on intervals, not just equal start times.
 
 ```elixir
-result =
-  Clingo.solve!(
-    ~S"""
-    job(polish;pack). slot(1..2).
-    1 { starts(Job,Slot) : slot(Slot) } 1 :- job(Job).
-    :- starts(First,Slot), starts(Second,Slot), First < Second.
-    #show starts/2.
-    """,
-    models: :all
-  )
+two_slots = ~S"""
+job(polish;pack). slot(1..2).
+1 { starts(Job,Slot) : slot(Slot) } 1 :- job(Job).
+:- starts(First,Slot), starts(Second,Slot), First < Second.
+#show starts/2.
+"""
+
+result = Clingo.solve!(two_slots, models: :all)
 
 [["starts(pack,1)", "starts(polish,2)"], ["starts(pack,2)", "starts(polish,1)"]] =
   Enum.sort(Enum.map(result.models, & &1.shown))
@@ -96,20 +91,22 @@ result =
 Course.display(result)
 ```
 
-### Try it yourself
+### Change the route and the available slots
 
-Remove edge(depot,yard). from the planning example. Then give the scheduling example three slots. Predict both model counts.
+Close the direct edge from the depot to the yard, then give the jobs a third time slot.
 
-<details>
-<summary>Hint and expected result</summary>
+```elixir
+one_route = Clingo.solve!(String.replace(route, "edge(depot,yard).", ""), models: :all)
+three_slots = Clingo.solve!(String.replace(two_slots, "slot(1..2).", "slot(1..3)."), models: :all)
 
-The plan count drops from two to one. Scheduling has six assignments: three choices for the first job, then two remaining slots for the other.
+%{routes: length(one_route.models), schedules: length(three_slots.models)}
+```
 
-</details>
+Only the route through the hall remains. The schedule has six assignments because the two jobs must still use different slots.
 
 ## Plan legal disc transfers
 
-Run top to bottom. Edit the ASP inside the string, then reevaluate the cell and any dependent cells. Solves close their controls automatically. [Wrapper guide](../elixir/01-getting-started.livemd#getting-started-with-clingo_elixir) · [Lesson contents](../README.md).
+Run top to bottom. Edit the ASP inside the string, then reevaluate the cell and any dependent cells. Solves close their controls automatically. [Wrapper guide](../elixir/01-getting-started.livemd#getting-started-with-clingo_elixir) · [Lesson contents](../intro.livemd).
 
 We will build a bounded planning model for four discs and three posts: `left`, `middle` and `right`. The start places every disc on the left, and the goal places every disc on the right. A transfer must move an accessible disc and must not put a larger physical disc above a smaller one.
 
@@ -299,3 +296,7 @@ Save edited files before running cleanup. Rerun this section’s workspace cell 
 File.rm_rf!(workdir)
 :ok
 ```
+
+## Continue with
+
+[Scheduling, staffing and resources](02-scheduling-and-resources.livemd)

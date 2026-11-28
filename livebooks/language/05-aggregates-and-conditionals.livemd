@@ -1,3 +1,5 @@
+<!-- livebook:{"file_entries":[{"type":"url","name":"course.exs","url":"https://raw.githubusercontent.com/davfuenmayor/clingo_elixir/main/livebooks/support/course.exs"}]} -->
+
 # Aggregates and conditional literals
 
 ```elixir
@@ -5,31 +7,23 @@ Mix.install([
   {:clingo_elixir, "~> 0.1.0"},
   {:kino, "== 0.19.0"}
 ])
+
+Kino.nothing()
 ```
 
 ## Introduction
 
 Choose tuple identities deliberately, compare counts and weighted sums, and expand conditional literals over their domains.
 
-Use a local Livebook **Standalone** runtime with Elixir 1.20 / OTP 29 on a
-[platform with an available bundle](../../README.md#platforms-and-installation).
-Setup installs Clingo's Elixir wrapper and Kino from Hex and downloads the
-matching native bundle. The examples use local data.
-
-Choose **Evaluate all**, or evaluate cells in order from the top. Worked examples
-check their stated answers; update those checks when editing ASP. Exercise
-templates are deliberately incomplete. File sections create disposable workspaces;
-download your edits before running their cleanup cell.
-
-New to Livebook? Start with the [launch guide](../intro.livemd).
-[Course contents](../README.md) · [Concept and API index](../CONCEPTS.md).
+Use the default **Standalone** runtime. Run Setup, then try the readiness
+query below. For runtime requirements and other lessons, see the
+[course index](../intro.livemd).
 
 - [Check your setup](#preliminaries-check-your-setup)
 - [Count tuples and express all conditions](#count-tuples-and-express-all-conditions)
 - [Count distinct tuples](#count-distinct-tuples)
 - [Sum weighted tuple sets](#sum-weighted-tuple-sets)
 - [Expand conditional literals](#expand-conditional-literals)
-- [Apply aggregates to course selection](#apply-aggregates-to-course-selection)
 
 ## Preliminaries: check your setup
 
@@ -38,7 +32,8 @@ confirms that the bundled clingo is running inside the notebook. Each solve
 closes its own native control; this check is safe to reevaluate.
 
 ```elixir
-Code.require_file(Path.expand("../support/course.exs", __DIR__))
+helper = Path.expand("../support/course.exs", __DIR__)
+Code.require_file(if File.regular?(helper), do: helper, else: Kino.FS.file_path("course.exs"))
 alias ASPCourse, as: Course
 alias Clingo.Control
 
@@ -53,7 +48,10 @@ Understand aggregate identity and conditional literal expansion.
 
 ### Choose the aggregate tuple deliberately
 
-An aggregate is a set of tuples. Both parcels weigh two, but the one-field tuple contains only the value 2 once. Adding the parcel identifier keeps two distinct tuples, giving a total weight of four.
+In `#sum { Weight,Parcel : weight(Parcel,Weight) }`, the part before
+`:` says what goes into the set and the part after filters the inputs.
+`#sum` adds the first field of each distinct tuple. The set `{(2)}`
+totals 2, while `{(2,letter), (2,packet)}` totals 4.
 
 ```elixir
 result =
@@ -74,7 +72,9 @@ Course.display(result)
 
 ### Require every member of a domain
 
-The conditional body expands ok(Item) for every required(Item). Only red is ok, so complete has no support while blue is required. Hiding the input facts leaves a satisfiable model with empty shown output.
+Here `ok(Item) : required(Item)` is a conditional literal in a rule body.
+With red and blue required, it behaves like `ok(red), ok(blue)`. Only red
+is OK, so `complete` is absent and there is one model with empty shown output.
 
 ```elixir
 result =
@@ -92,22 +92,25 @@ result =
 Course.display(result)
 ```
 
-### Try it yourself
+### Meet all the requirements
 
-Add ok(blue). to the conditional example. Then remove both required facts and compare.
+Add `ok(blue).` so both required items satisfy the conditional body.
 
-<details>
-<summary>Hint and expected result</summary>
+```elixir
+~S"""
+required(red;blue). ok(red;blue).
+complete :- ok(Item) : required(Item).
+#show complete/0.
+"""
+|> Clingo.solve!(models: :all)
+|> Course.display()
+```
 
-In both cases complete is derived. With an empty required domain, the conditional body has no instances to falsify it; this is vacuous truth.
-
-</details>
+The model shows `complete`. Removing the `required` facts also derives `complete` because there are no requirements left to violate.
 
 ## Count distinct tuples
 
 Predict the tuple set of each `#count` aggregate before evaluating its comparison. Identical tuples count once even if several substitutions produce them. Tuple components and variable scope therefore matter.
-
-The programs below are independent variations. Predict each answer set before running the cell. Edit one program in the list and compare its row again; answer-set order has no meaning.
 
 ```elixir
 programs = [
@@ -243,8 +246,6 @@ end)
 
 For `#sum`, the first tuple component is the contribution. Distinct aggregate tuples contribute separately, while identical tuples are merged. Check both the tuple set and the resulting total.
 
-The programs below are independent variations. Predict each answer set before running the cell. Edit one program in the list and compare its row again; answer-set order has no meaning.
-
 ```elixir
 programs = [
   ~S"""
@@ -377,8 +378,6 @@ end)
 
 The conditions after a colon determine which literal instances participate. Track local bindings separately from variables shared with the outer rule. Compare the expanded instances with the computed model.
 
-The programs below are independent variations. Predict each answer set before running the cell. Edit one program in the list and compare its row again; answer-set order has no meaning.
-
 ```elixir
 programs = [
   ~S"""
@@ -496,335 +495,9 @@ end)
 |> Kino.DataTable.new()
 ```
 
-## Apply aggregates to course selection
+Try the [course-selection project](../planning/03-course-selection.livemd)
+when you're ready to use aggregates with a timetable.
 
-Extend the timetable example from [domains and grounding](04-domains-and-grounding.livemd#develop-a-course-selection-model). This section creates its own input files so you can run it independently. Contrast counts of courses, lecture tuples and conflicting pairs; then deliberately test aggregate safety.
+## Continue with
 
-```elixir
-workdir = Course.workspace()
-```
-
-```elixir
-Course.write(workdir, "facts.lp", ~S"""
-credits( asp,9).
-credits(  ml,9).
-credits(ling,6).
-credits(phil,9).
-lecture(asp,thu,3). lecture(asp,fri,3).
-lecture(ml,wed,2). lecture(ml,thu,3). lecture(ml,fri,4).
-lecture(ling,tue,1). lecture(ling,thu,2).
-lecture(phil,tue,3). lecture(phil,wed,4).
-""")
-```
-
-```elixir
-Course.write(workdir, "enroll.lp", ~S"""
-enroll(asp). enroll(ml). enroll(ling).
-""")
-```
-
-```elixir
-Course.write(workdir, "basic_1.lp", ~S"""
-course(C) :- lecture(C,D,P).
-   day(D) :- lecture(C,D,P).
-period(P) :- lecture(C,D,P).
-slot(D,P) :- lecture(C,D,P).
-""")
-```
-
-### Count selected atoms
-
-Cardinality expressions constrain how many conditional literals hold. The threshold can come from a constant or an input fact. Counting enrolled courses differs from counting individual lecture slots: repeated lectures must not accidentally multiply a course count.
-
-```elixir
-~S"""
-many_courses :- enroll(C1), enroll(C2), C1 != C2.
-"""
-|> Clingo.solve!(files: [Path.join(workdir, "enroll.lp")])
-|> Course.display()
-```
-
-```elixir
-~S"""
-many_courses :- enroll(C1), enroll(C2), C1 != C2,
-                enroll(C3), C1 != C3, C2 != C3.
-"""
-|> Clingo.solve!(files: [Path.join(workdir, "enroll.lp")])
-|> Course.display()
-```
-
-> **Note.** This example deliberately contains unsafe variables or an unfinished ellipsis. The cell displays the expected native diagnostic instead of stopping notebook evaluation.
-
-```elixir
-Course.expect_error(fn ->
-  Clingo.solve!(
-    ~S"""
-    many_courses :- enroll(C1), enroll(C2), C1 != C2, ...
-    """,
-    files: [Path.join(workdir, "enroll.lp")],
-    arguments: ["-c", "m=2"]
-  )
-end)
-```
-
-```elixir
-~S"""
-many_courses :- m { enroll(C) }.
-"""
-|> Clingo.solve!(files: [Path.join(workdir, "enroll.lp")], arguments: ["-c", "m=2"])
-|> Course.display()
-```
-
-```elixir
-~S"""
-many(m).
-many_courses :- many(M), M { enroll(C) }.
-"""
-|> Clingo.solve!(files: [Path.join(workdir, "enroll.lp")], arguments: ["-c", "m=2"])
-|> Course.display()
-```
-
-> **Note.** Use basic_1.lp, the domain file created earlier in this lesson.
-
-```elixir
-~S"""
-many(m).
-enroll(C,D) :- enroll(C), lecture(C,D,P).
-many_courses(D) :- day(D), many(M), M { enroll(C,D) }.
-#show many_courses/1.
-"""
-|> Clingo.solve!(
-  files: [
-    Path.join(workdir, "facts.lp"),
-    Path.join(workdir, "enroll.lp"),
-    Path.join(workdir, "basic_1.lp")
-  ],
-  arguments: ["-c", "m=2"]
-)
-|> Course.display()
-```
-
-> **Note.** Use basic_1.lp, the domain file created earlier in this lesson.
-
-```elixir
-~S"""
-many(m).
-many_courses(D) :- day(D), many(M), M { enroll(C) : lecture(C,D,P) }.
-#show many_courses/1.
-"""
-|> Clingo.solve!(
-  files: [
-    Path.join(workdir, "facts.lp"),
-    Path.join(workdir, "enroll.lp"),
-    Path.join(workdir, "basic_1.lp")
-  ],
-  arguments: ["-c", "m=2"]
-)
-|> Course.display()
-```
-
-```elixir
-~S"""
-#show enroll/1.
-#show lecture/3.
-"""
-|> Clingo.solve!(files: [Path.join(workdir, "facts.lp"), Path.join(workdir, "enroll.lp")])
-|> Course.display()
-```
-
-#### Choose the counted object
-
-The literal before a colon determines what is counted; the condition determines which instances participate. Local variables range inside the aggregate element. Global variables connect the aggregate to the rest of its rule.
-
-#### Compare cardinalities
-
-Lower and upper bounds can also be written with comparison operators. Identify the same counted set in each spelling before deciding whether the conditions are equivalent.
-
-> **Note.** Use basic_1.lp, the domain file created earlier in this lesson.
-
-```elixir
-~S"""
-many(m).
-many_courses(D) :- day(D), many(M), M { enroll(C) : lecture(C,D,P) }.
-some_courses(D) :- day(D), 1 { enroll(C) : lecture(C,D,P) } 2.
-#show many_courses/1.
-#show some_courses/1.
-"""
-|> Clingo.solve!(
-  files: [
-    Path.join(workdir, "facts.lp"),
-    Path.join(workdir, "enroll.lp"),
-    Path.join(workdir, "basic_1.lp")
-  ],
-  arguments: ["-c", "m=2"]
-)
-|> Course.display()
-```
-
-#### Count lectures instead of courses
-
-Put the lecture literal, including its slot, before the colon when separate lectures must contribute separately. Counting only the enrolled course would merge its repeated appearances.
-
-> **Note.** Use basic_1.lp, the domain file created earlier in this lesson.
-
-```elixir
-~S"""
-many(m).
-many_lectures(D) :- day(D), many(M), M { lecture(C,D,P) : enroll(C) }.
-lecture(ml,wed,1).
-#show many_lectures/1.
-"""
-|> Clingo.solve!(
-  files: [
-    Path.join(workdir, "facts.lp"),
-    Path.join(workdir, "enroll.lp"),
-    Path.join(workdir, "basic_1.lp")
-  ],
-  arguments: ["-c", "m=2"]
-)
-|> Course.display()
-```
-
-#### Keep variable scopes distinct
-
-Renaming a variable local to an aggregate element is harmless when done consistently in that element. Renaming a shared outer variable only inside the aggregate changes the condition. Compare all three rules rather than assuming they agree.
-
-```elixir
-~S"""
-day(mon;tue;wed;thu;fri).
-many(m).
-enroll(asp). lecture(asp,mon,1).
-enroll(ml).  lecture(ml,mon,1). lecture(ml,mon,4).
-extreme(D) :- day(D), many(M), M { enroll(C) : lecture(C,D,P), P <= 1 ;
-                                   enroll(C) : lecture(C,D,P), P >= 4 }.
-#show extreme/1.
-"""
-|> Clingo.solve!(arguments: ["-c", "m=2"])
-|> Course.display()
-```
-
-#### Check aggregate safety
-
-Global variables need suitable outer bindings; variables local to an aggregate element need suitable bindings inside that element. The next program deliberately violates these requirements.
-
-> **Note.** This example deliberately contains unsafe variables or an unfinished ellipsis. The cell displays the expected native diagnostic instead of stopping notebook evaluation.
-
-```elixir
-Course.expect_error(fn ->
-  Clingo.solve!(~S"""
-  extreme(D) :- day(D), many(M), M { enroll(C) : lecture(C,D,P), P <= 1 ;
-                                     enroll(C) : lecture(C,D,P), P >= 4 }.
-  extreme(D) :- day(D), many(M), M { enroll(C) : lecture(C,D,P), P <= 1 ;
-                                     not enroll(C) : lecture(C,D,P), P >= 4 }.
-  extreme(D) :- not day(D), many(M), M { enroll(C) : lecture(C,D,P), P <= 1 ;
-                                         enroll(C) : lecture(C,D,P), P >= 4 }.
-  extreme(D) :- day(D), many(M), M { enroll(C) : lecture(C,D,P), P <= 1 ;
-                                     enroll(C) : not lecture(C,D,P), P >= 4 }.
-  """)
-end)
-```
-
-### Count tuples
-
-`#count` counts distinct tuples satisfying its conditions. Include enough tuple components to distinguish the objects you intend to count. Omitting a component can merge two contributions; including a fixed global value does not distinguish additional tuples.
-
-> **Note.** Use basic_1.lp, the domain file created earlier in this lesson.
-
-```elixir
-~S"""
-many(m).
-many_courses(D) :- day(D), many(M), M { enroll(C) : lecture(C,D,P) }.
-#show many_courses/1.
-"""
-|> Clingo.solve!(
-  files: [
-    Path.join(workdir, "facts.lp"),
-    Path.join(workdir, "enroll.lp"),
-    Path.join(workdir, "basic_1.lp")
-  ],
-  arguments: ["-c", "m=2"]
-)
-|> Course.display()
-```
-
-#### Distinguish lecture tuples
-
-The following aggregates count different tuple representations. A day bound outside the aggregate is fixed for that instance; a lecture’s course and period distinguish the contributions.
-
-> **Note.** Use basic_1.lp, the domain file created earlier in this lesson.
-
-```elixir
-~S"""
-many(m).
-many_lectures(D) :- day(D), many(M), M { lecture(C,D,P) : enroll(C) }.
-lecture(ml,wed,1).
-#show many_lectures/1.
-"""
-|> Clingo.solve!(
-  files: [
-    Path.join(workdir, "facts.lp"),
-    Path.join(workdir, "enroll.lp"),
-    Path.join(workdir, "basic_1.lp")
-  ],
-  arguments: ["-c", "m=2"]
-)
-|> Course.display()
-```
-
-#### Aggregate overlapping lectures
-
-The next example counts lecture combinations at a slot. Inspect which tuple components identify a distinct conflict, and avoid counting one symmetric pair twice.
-
-> **Note.** Use basic_1.lp, the domain file created earlier in this lesson.
-
-```elixir
-~S"""
-many(m).
-conflict(D,P) :- enroll(C1), lecture(C1,D,P),
-                 enroll(C2), lecture(C2,D,P), C1 < C2.
-many_conflicts( courses) :- many(M), M #count {     C : conflict(D,P), lecture(C,D,P) }.
-many_conflicts(    days) :- many(M), M #count {     D : conflict(D,P), lecture(C,D,P) }.
-many_conflicts(   slots) :- many(M), M #count {   D,P : conflict(D,P), lecture(C,D,P) }.
-many_conflicts(lectures) :- many(M), M #count { C,D,P : conflict(D,P), lecture(C,D,P) }.
-#show many_conflicts/1.
-"""
-|> Clingo.solve!(
-  files: [
-    Path.join(workdir, "facts.lp"),
-    Path.join(workdir, "enroll.lp"),
-    Path.join(workdir, "basic_1.lp")
-  ],
-  arguments: ["-c", "m=2"]
-)
-|> Course.display()
-```
-
-#### Apply the same scope rules
-
-The safety example now uses count aggregates. Its error is expected. Compare these scope rules with the sum and conditional examples above; [optimization and projection](06-optimization-and-projection.livemd) uses the resulting distinctions when ranking answers.
-
-> **Note.** This example deliberately contains unsafe variables or an unfinished ellipsis. The cell displays the expected native diagnostic instead of stopping notebook evaluation.
-
-```elixir
-Course.expect_error(fn ->
-  Clingo.solve!(~S"""
-  extreme(D) :- day(D), many(M), M #count { C : enroll(C), lecture(C,D,P), P <= 1 ;
-                                            C : enroll(C), lecture(C,D,P), P >= 4 }.
-  extreme(D) :- day(D), many(M), M #count { C : enroll(C), lecture(C,D,P), P <= 1 ;
-                                            C : not enroll(C), lecture(C,D,P), P >= 4 }.
-  extreme(D) :- not day(D), many(M), M #count { C : enroll(C), lecture(C,D,P), P <= 1 ;
-                                                C : enroll(C), lecture(C,D,P), P >= 4 }.
-  extreme(D) :- day(D), many(M), M #count { C : enroll(C), lecture(C,D,P), P <= 1 ;
-                                            C : enroll(C), not lecture(C,D,P), P >= 4 }.
-  """)
-end)
-```
-
-### Workspace cleanup
-
-Save edited files before running cleanup. Rerun this section’s workspace cell to start again.
-
-```elixir
-File.rm_rf!(workdir)
-:ok
-```
+[Optimization and projection](06-optimization-and-projection.livemd)

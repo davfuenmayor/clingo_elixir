@@ -1,3 +1,5 @@
+<!-- livebook:{"file_entries":[{"type":"url","name":"course.exs","url":"https://raw.githubusercontent.com/davfuenmayor/clingo_elixir/main/livebooks/support/course.exs"}]} -->
+
 # Getting started with clingo_elixir
 
 ```elixir
@@ -5,24 +7,17 @@ Mix.install([
   {:clingo_elixir, "~> 0.1.0"},
   {:kino, "== 0.19.0"}
 ])
+
+Kino.nothing()
 ```
 
 ## Introduction
 
 Choose an entry point, read copied results, sample lazy models and manage native state deliberately.
 
-Use a local Livebook **Standalone** runtime with Elixir 1.20 / OTP 29 on a
-[platform with an available bundle](../../README.md#platforms-and-installation).
-Setup installs Clingo's Elixir wrapper and Kino from Hex and downloads the
-matching native bundle. The examples use local data.
-
-Choose **Evaluate all**, or evaluate cells in order from the top. Worked examples
-check their stated answers; update those checks when editing ASP. Exercise
-templates are deliberately incomplete. File sections create disposable workspaces;
-download your edits before running their cleanup cell.
-
-New to Livebook? Start with the [launch guide](../intro.livemd).
-[Course contents](../README.md) · [Concept and API index](../CONCEPTS.md).
+Use the default **Standalone** runtime. Run Setup, then try the readiness
+query below. For runtime requirements and other lessons, see the
+[course index](../intro.livemd).
 
 - [Check your setup](#preliminaries-check-your-setup)
 - [Getting Started with clingo_elixir](#getting-started-with-clingo_elixir)
@@ -34,7 +29,8 @@ confirms that the bundled clingo is running inside the notebook. Each solve
 closes its own native control; this check is safe to reevaluate.
 
 ```elixir
-Code.require_file(Path.expand("../support/course.exs", __DIR__))
+helper = Path.expand("../support/course.exs", __DIR__)
+Code.require_file(if File.regular?(helper), do: helper, else: Kino.FS.file_path("course.exs"))
 alias ASPCourse, as: Course
 alias Clingo.Control
 
@@ -47,7 +43,7 @@ Clingo.solve!("ready. #show ready/0.") |> Course.display()
 
 This notebook introduces **the Elixir wrapper**: choosing an API, reading results,
 and managing native state. To learn answer set programming itself, open the
-[course contents](../README.md). Run this guide top to bottom in a local Livebook
+[course contents](../intro.livemd). Run this guide top to bottom in a local Livebook
 runtime. The bundled solver runs directly through the wrapper;
 these examples use local ASP text.
 
@@ -84,9 +80,10 @@ as `arguments: ["--seed=7"]`.
 
 ### Read results before presenting them
 
-The result is a `%Clingo.Result{}`. Each `%Clingo.Model{}` contains copied shown
-atom strings, optimization costs, and its own `optimality_proven` flag. Those
-values remain usable after the control closes.
+`result.status` describes the search, and `result.models` holds the
+answers collected so far. A model's `shown` field contains the displayed
+atoms as strings. `exhausted` tells you whether the requested search ran
+to completion. These values are copies and stay usable after the control closes.
 
 ```elixir
 :satisfiable = result.status
@@ -210,3 +207,7 @@ end
 Bang functions raise on failure. Catch errors when your application can act on
 them; otherwise let the notebook stop at the failing cell. An ordinary UNSAT
 result should be handled through `result.status`.
+
+## Continue with
+
+[Inputs, symbols, results and streams](02-inputs-results-and-streams.livemd)

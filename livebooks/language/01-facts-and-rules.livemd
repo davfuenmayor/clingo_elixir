@@ -1,3 +1,5 @@
+<!-- livebook:{"file_entries":[{"type":"url","name":"course.exs","url":"https://raw.githubusercontent.com/davfuenmayor/clingo_elixir/main/livebooks/support/course.exs"}]} -->
+
 # Facts, rules and alternatives
 
 ```elixir
@@ -5,24 +7,17 @@ Mix.install([
   {:clingo_elixir, "~> 0.1.0"},
   {:kino, "== 0.19.0"}
 ])
+
+Kino.nothing()
 ```
 
 ## Introduction
 
 Derive consequences from facts, combine conditions, and distinguish a model from its displayed atoms.
 
-Use a local Livebook **Standalone** runtime with Elixir 1.20 / OTP 29 on a
-[platform with an available bundle](../../README.md#platforms-and-installation).
-Setup installs Clingo's Elixir wrapper and Kino from Hex and downloads the
-matching native bundle. The examples use local data.
-
-Choose **Evaluate all**, or evaluate cells in order from the top. Worked examples
-check their stated answers; update those checks when editing ASP. Exercise
-templates are deliberately incomplete. File sections create disposable workspaces;
-download your edits before running their cleanup cell.
-
-New to Livebook? Start with the [launch guide](../intro.livemd).
-[Course contents](../README.md) · [Concept and API index](../CONCEPTS.md).
+Use the default **Standalone** runtime. Run Setup, then try the readiness
+query below. For runtime requirements and other lessons, see the
+[course index](../intro.livemd).
 
 - [Check your setup](#preliminaries-check-your-setup)
 - [Facts, rules and shown answers](#facts-rules-and-shown-answers)
@@ -37,7 +32,8 @@ confirms that the bundled clingo is running inside the notebook. Each solve
 closes its own native control; this check is safe to reevaluate.
 
 ```elixir
-Code.require_file(Path.expand("../support/course.exs", __DIR__))
+helper = Path.expand("../support/course.exs", __DIR__)
+Code.require_file(if File.regular?(helper), do: helper, else: Kino.FS.file_path("course.exs"))
 alias ASPCourse, as: Course
 alias Clingo.Control
 
@@ -50,37 +46,34 @@ Clingo.solve!("ready. #show ready/0.") |> Course.display()
 
 Read a rule, derive an answer and control what the notebook displays.
 
-### Build one complete program
+### Find rooms large enough for a meeting
 
-A fact supplies information; a rule derives an atom when every body condition holds. Uppercase names are variables. This example classifies fictional beacons: Cedar is awake, has a small reach and calls. Each solve starts with its own program.
+`room(cedar;elm;maple).` is shorthand for three facts. The next fact lists
+Cedar and Elm as large. Read `Head :- Body.` as “derive the head if the body
+holds.” The comma means both conditions must hold for the same value of
+`Room`. The capital letter makes `Room` a variable.
+
+The answer is one model with two `suitable` atoms. In `#show suitable/1.`,
+`/1` means one argument. The directive hides the other atoms from the table.
 
 ```elixir
-# Facts and rules are ordinary ASP, inside an Elixir string.
-result =
-  Clingo.solve!(
-    ~S"""
-    awake(cedar).
-    awake(birch).
-    awake(maple).
-    reach(cedar, "small").
-    reach(birch, "large").
-    reach(elm, "small").
-    reach(maple, "small").
-    calls(cedar).
-    calls(elm).
-    beacon(Creature) :- awake(Creature), reach(Creature, "small"), calls(Creature).
-    #show beacon/1.
-    """,
-    models: :all
-  )
+room_program = ~S"""
+room(cedar;elm;maple).
+large(cedar;elm).
+suitable(Room) :- room(Room), large(Room).
+#show suitable/1.
+"""
 
-[%{shown: ["beacon(cedar)"]}] = result.models
+result = Clingo.solve!(room_program, models: :all)
+[%{shown: ["suitable(cedar)", "suitable(elm)"]}] = result.models
 Course.display(result)
 ```
 
 ### Separate models from display
 
-The rule still derives its answer when a show directive hides every atom. An empty shown list is one model, whereas an inconsistent program has no models. These are different outcomes.
+In the first program, `signal` is true and `#show.` hides it. The program
+has one model with an empty shown set. In the second, `:- signal.` rejects
+every model that contains `signal`. The fact requires it, so no model survives.
 
 ```elixir
 hidden = Clingo.solve!("signal. #show.", models: :all)
@@ -92,20 +85,19 @@ impossible = Clingo.solve!("signal. :- signal.")
 %{hidden: hidden.status, impossible: impossible.status}
 ```
 
-### Try it yourself
+### Make another room suitable
 
-Before running it, predict the effect of adding awake(elm). to the first program. Then make that one edit.
+Add a fact saying Maple is large. This cell shows the new result and is safe to edit further.
 
-<details>
-<summary>Hint and expected result</summary>
+```elixir
+Clingo.solve!(room_program <> "large(maple).", models: :all) |> Course.display()
+```
 
-Elm already has the other two properties. The shown model should now contain beacon(cedar) and beacon(elm).
-
-</details>
+The table still has one model, now with three shown atoms. All three rooms satisfy the rule together.
 
 ## Classify creatures with rules
 
-Run top to bottom. Edit the ASP inside the string, then reevaluate the cell and any dependent cells. Solves close their controls automatically. [Wrapper guide](../elixir/01-getting-started.livemd#getting-started-with-clingo_elixir) · [Lesson contents](../README.md).
+Run top to bottom. Edit the ASP inside the string, then reevaluate the cell and any dependent cells. Solves close their controls automatically. [Wrapper guide](../elixir/01-getting-started.livemd#getting-started-with-clingo_elixir) · [Lesson contents](../intro.livemd).
 
 We will classify imaginary creatures from three properties: being alive, having short arms, and roaring. The names are Riley, Morgan, Casey and Jordan. These are symbolic constants, not variables. A fact such as `alive(riley).` states one piece of information; its final period is required.
 
@@ -187,7 +179,7 @@ Try giving Jordan an `alive/1` fact, then rerun the complete program. Two creatu
 
 ## Express alternatives without body disjunction
 
-Run top to bottom. Edit the ASP inside the string, then reevaluate the cell and any dependent cells. Solves close their controls automatically. [Wrapper guide](../elixir/01-getting-started.livemd#getting-started-with-clingo_elixir) · [Lesson contents](../README.md).
+Run top to bottom. Edit the ASP inside the string, then reevaluate the cell and any dependent cells. Solves close their controls automatically. [Wrapper guide](../elixir/01-getting-started.livemd#getting-started-with-clingo_elixir) · [Lesson contents](../intro.livemd).
 
 A rule body joined by commas requires every condition. To derive `four_sided/1` from alternative shape names, use several rules sharing the same head. Putting a head-style `|` disjunction directly into the body is not valid syntax: the first cell deliberately demonstrates that parsing error.
 
@@ -282,8 +274,6 @@ As an exercise, represent the accepted names as data and use a single classifica
 
 Start from facts and repeatedly apply positive rules. For these positive normal programs, stable-model semantics selects the least supported consequence set; unsupported cycles do not create facts.
 
-The programs below are independent variations. Predict each answer set before running the cell. Edit one program in the list and compare its row again; answer-set order has no meaning.
-
 ```elixir
 programs = [
   ~S"""
@@ -377,3 +367,7 @@ programs
 end)
 |> Kino.DataTable.new()
 ```
+
+## Continue with
+
+[Negation, recursion and support](02-negation-and-recursion.livemd)

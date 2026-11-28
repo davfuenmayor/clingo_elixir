@@ -1,3 +1,5 @@
+<!-- livebook:{"file_entries":[{"type":"url","name":"course.exs","url":"https://raw.githubusercontent.com/davfuenmayor/clingo_elixir/main/livebooks/support/course.exs"},{"type":"url","name":"course.zip","url":"https://codeload.github.com/davfuenmayor/clingo_elixir/zip/refs/heads/main"}]} -->
+
 # Preference solving with repeated search
 
 ```elixir
@@ -5,24 +7,17 @@ Mix.install([
   {:clingo_elixir, "~> 0.1.0"},
   {:kino, "== 0.19.0"}
 ])
+
+Kino.nothing()
 ```
 
 ## Introduction
 
 Separate feasible and preferred candidates, combine comparison criteria, and develop a small incremental preference engine.
 
-Use a local Livebook **Standalone** runtime with Elixir 1.20 / OTP 29 on a
-[platform with an available bundle](../../README.md#platforms-and-installation).
-Setup installs Clingo's Elixir wrapper and Kino from Hex and downloads the
-matching native bundle. The examples use local data.
-
-Choose **Evaluate all**, or evaluate cells in order from the top. Worked examples
-check their stated answers; update those checks when editing ASP. Exercise
-templates are deliberately incomplete. File sections create disposable workspaces;
-download your edits before running their cleanup cell.
-
-New to Livebook? Start with the [launch guide](../intro.livemd).
-[Course contents](../README.md) · [Concept and API index](../CONCEPTS.md).
+Use the default **Standalone** runtime. Run Setup, then try the readiness
+query below. For runtime requirements and other lessons, see the
+[course index](../intro.livemd).
 
 - [Check your setup](#preliminaries-check-your-setup)
 - [Implement a small preference engine](#implement-a-small-preference-engine)
@@ -34,7 +29,8 @@ confirms that the bundled clingo is running inside the notebook. Each solve
 closes its own native control; this check is safe to reevaluate.
 
 ```elixir
-Code.require_file(Path.expand("../support/course.exs", __DIR__))
+helper = Path.expand("../support/course.exs", __DIR__)
+Code.require_file(if File.regular?(helper), do: helper, else: Kino.FS.file_path("course.exs"))
 alias ASPCourse, as: Course
 alias Clingo.Control
 
@@ -86,7 +82,10 @@ Clingo.solve!(
 |> Course.display()
 ```
 
-A preference compares answer sets using a strict partial order. A model is optimal when there is no strictly better model. Distinct incomparable models can both be optimal.
+For subset preference, prefer a selection if it is a proper subset of
+another. For example, `{a(1)}` beats `{a(1), a(2)}`. Neither
+`{a(1)}` nor `{a(2)}` is a subset of the other. Both can be optimal
+if no feasible proper subset beats them.
 
 ### Use a richer comparison
 
@@ -189,3 +188,7 @@ Save edited files before running cleanup. Rerun this section’s workspace cell 
 File.rm_rf!(workdir)
 :ok
 ```
+
+## Continue with
+
+[Answer set programming with Elixir](../intro.livemd)

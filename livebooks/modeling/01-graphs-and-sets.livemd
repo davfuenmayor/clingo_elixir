@@ -1,3 +1,5 @@
+<!-- livebook:{"file_entries":[{"type":"url","name":"course.exs","url":"https://raw.githubusercontent.com/davfuenmayor/clingo_elixir/main/livebooks/support/course.exs"},{"type":"url","name":"course.zip","url":"https://codeload.github.com/davfuenmayor/clingo_elixir/zip/refs/heads/main"}]} -->
+
 # Graphs, sets and Boolean clauses
 
 ```elixir
@@ -5,24 +7,17 @@ Mix.install([
   {:clingo_elixir, "~> 0.1.0"},
   {:kino, "== 0.19.0"}
 ])
+
+Kino.nothing()
 ```
 
 ## Introduction
 
 Reuse generate-and-test for independent sets, covers, domination, hitting sets and satisfiability. Work from small complete examples to encoding exercises.
 
-Use a local Livebook **Standalone** runtime with Elixir 1.20 / OTP 29 on a
-[platform with an available bundle](../../README.md#platforms-and-installation).
-Setup installs Clingo's Elixir wrapper and Kino from Hex and downloads the
-matching native bundle. The examples use local data.
-
-Choose **Evaluate all**, or evaluate cells in order from the top. Worked examples
-check their stated answers; update those checks when editing ASP. Exercise
-templates are deliberately incomplete. File sections create disposable workspaces;
-download your edits before running their cleanup cell.
-
-New to Livebook? Start with the [launch guide](../intro.livemd).
-[Course contents](../README.md) · [Concept and API index](../CONCEPTS.md).
+Use the default **Standalone** runtime. Run Setup, then try the readiness
+query below. For runtime requirements and other lessons, see the
+[course index](../intro.livemd).
 
 - [Check your setup](#preliminaries-check-your-setup)
 - [Reuse generate-and-test on graphs](#reuse-generate-and-test-on-graphs)
@@ -39,7 +34,8 @@ confirms that the bundled clingo is running inside the notebook. Each solve
 closes its own native control; this check is safe to reevaluate.
 
 ```elixir
-Code.require_file(Path.expand("../support/course.exs", __DIR__))
+helper = Path.expand("../support/course.exs", __DIR__)
+Code.require_file(if File.regular?(helper), do: helper, else: Kino.FS.file_path("course.exs"))
 alias ASPCourse, as: Course
 alias Clingo.Control
 
@@ -54,7 +50,9 @@ Encode independence, coverage and domination over the same small graph.
 
 ### Find an independent pair
 
-On a three-vertex path, an independent set of size two can contain only the endpoints. Edges are listed once; the constraint checks either selected endpoint through the body.
+An independent set contains no adjacent vertices. The choice rule
+generates all pairs from the three-vertex path. Each `edge(U,V)` rules out
+the pair that picks both of its endpoints. Only vertices 1 and 3 survive.
 
 ```elixir
 result =
@@ -92,16 +90,22 @@ dominating =
 Course.display(cover)
 ```
 
-### Try it yourself
+### Close the triangle
 
-Add edge(1,3). to the independent-pair example. Can two vertices still be picked?
+Add the edge between vertices 1 and 3. The other two pairs were already forbidden.
 
-<details>
-<summary>Hint and expected result</summary>
+```elixir
+~S"""
+vertex(1..3). edge(1,2). edge(2,3). edge(1,3).
+2 { picked(V) : vertex(V) } 2.
+:- edge(U,V), picked(U), picked(V).
+#show picked/1.
+"""
+|> Clingo.solve!(models: :all)
+|> Course.display()
+```
 
-The graph becomes a triangle. Every pair is adjacent, so the program becomes unsatisfiable. This is a valid result, not a parsing failure.
-
-</details>
+No pair remains, so Clingo reports `unsatisfiable`.
 
 ## Choose an exact hitting set
 
@@ -111,7 +115,8 @@ workdir = Course.workspace(Path.expand("../assets/modeling", __DIR__))
 
 Select elements so that every input set contains exactly one selected member. This is stricter than merely hitting every set. The input facts define the instance; the next editable cell is the encoding you must complete. Show solutions through `select/1`.
 
-The starter is intentionally incomplete. A satisfiable run of that starter does not establish that it solves the exercise. The reference encoding later in the notebook provides a comparison once you have written your own rules.
+Start by generating subsets. Then rule out selections that pick fewer or
+more than one member of any input set.
 
 ```elixir
 Course.write(workdir, "instances/instance-hitting.lp", ~S"""
@@ -123,17 +128,44 @@ set(3). element(3,b). element(3,c).
 
 ### Complete the rules
 
-Keep the input format and `select/1` output contract. Start with a rule that generates candidates, then exclude candidates that break the conditions above.
+The starter already generates every subset. The missing line is an integrity
+constraint on the number of selected members of each set.
 
 ```elixir
 ~S"""
+{ select(E) : element(_,E) }.
+% Add the constraint here.
 #show select/1.
 """
 |> Clingo.solve!(files: [Path.join(workdir, "instances/instance-hitting.lp")], models: :all)
 |> Course.display()
 ```
 
-The solve combines the instance file with your inline rules. `files:` supplies the instance; the string supplies the encoding.
+The instance file supplies the facts and the string supplies the rules.
+The underscore in `element(_,E)` means any set is enough to make `E` a
+candidate. Count its selected members separately for each `set(S)`.
+
+### Check the two boundary cases
+
+On a set containing `a` and `b`, zero picks and two picks both violate the
+constraint. One pick passes. These small checks isolate the constraint before
+you run it on the full instance.
+
+```elixir
+exactly_one = ~S"""
+set(1). element(1,a). element(1,b).
+:- set(S), #count { E : element(S,E), select(E) } != 1.
+"""
+
+for {label, picks} <- [
+      {"zero picks", ""},
+      {"one pick", "select(a)."},
+      {"two picks", "select(a). select(b)."}
+    ] do
+  %{case: label, status: Clingo.solve!(exactly_one <> picks).status}
+end
+|> Kino.DataTable.new()
+```
 
 ### Compare with the reference
 
@@ -398,3 +430,7 @@ Save edited files before running cleanup. Rerun this section’s workspace cell 
 File.rm_rf!(workdir)
 :ok
 ```
+
+## Continue with
+
+[Grids and spatial puzzles](02-grids-and-puzzles.livemd)

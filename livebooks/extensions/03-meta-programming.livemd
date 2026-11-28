@@ -1,3 +1,5 @@
+<!-- livebook:{"file_entries":[{"type":"url","name":"course.exs","url":"https://raw.githubusercontent.com/davfuenmayor/clingo_elixir/main/livebooks/support/course.exs"},{"type":"url","name":"course.zip","url":"https://codeload.github.com/davfuenmayor/clingo_elixir/zip/refs/heads/main"}]} -->
+
 # Meta-programming and program transformations
 
 ```elixir
@@ -5,24 +7,17 @@ Mix.install([
   {:clingo_elixir, "~> 0.1.0"},
   {:kino, "== 0.19.0"}
 ])
+
+Kino.nothing()
 ```
 
 ## Introduction
 
 Interpret reified ground programs, compare model sets, construct diverse models and translate restricted fragments toward Boolean clauses.
 
-Use a local Livebook **Standalone** runtime with Elixir 1.20 / OTP 29 on a
-[platform with an available bundle](../../README.md#platforms-and-installation).
-Setup installs Clingo's Elixir wrapper and Kino from Hex and downloads the
-matching native bundle. The examples use local data.
-
-Choose **Evaluate all**, or evaluate cells in order from the top. Worked examples
-check their stated answers; update those checks when editing ASP. Exercise
-templates are deliberately incomplete. File sections create disposable workspaces;
-download your edits before running their cleanup cell.
-
-New to Livebook? Start with the [launch guide](../intro.livemd).
-[Course contents](../README.md) · [Concept and API index](../CONCEPTS.md).
+Use the default **Standalone** runtime. Run Setup, then try the readiness
+query below. For runtime requirements and other lessons, see the
+[course index](../intro.livemd).
 
 - [Check your setup](#preliminaries-check-your-setup)
 - [Interpret grounded programs as data](#interpret-grounded-programs-as-data)
@@ -35,7 +30,8 @@ confirms that the bundled clingo is running inside the notebook. Each solve
 closes its own native control; this check is safe to reevaluate.
 
 ```elixir
-Code.require_file(Path.expand("../support/course.exs", __DIR__))
+helper = Path.expand("../support/course.exs", __DIR__)
+Code.require_file(if File.regular?(helper), do: helper, else: Kino.FS.file_path("course.exs"))
 alias ASPCourse, as: Course
 alias Clingo.Control
 
@@ -51,9 +47,14 @@ workdir =
   Course.workspace(Path.expand("../assets/meta-programming", __DIR__))
 ```
 
-Meta-programming separates a source program from an interpreter for its ground representation. ASPIF is a compact interchange format; reification turns that representation into ASP facts which another encoding can inspect.
+The first program can choose `a`, and choosing it makes `b` true.
+In this lesson, a second ASP program reads facts that describe rules like
+that one. ASPIF is the ground interchange format. Reification gives the
+second program facts about its heads, bodies and outputs.
 
-Use native Ground export to compare a small program’s ASPIF and reified facts. Numeric atom and tuple identifiers are local to an export; do not rely on their particular numbering. An output directive describes what to show, not a new rule deriving its displayed atom.
+Compare the two exports of the same program. Atom and tuple numbers are
+local to each export. Follow the references between facts to see which
+atoms belong to each rule.
 
 ```elixir
 Course.write(workdir, "example0.lp", ~S"""
@@ -68,14 +69,17 @@ Clingo.solve!(files: [Path.join(workdir, "example0.lp")], models: :all)
 ```
 
 ```elixir
-Clingo.solve!(files: [Path.join(workdir, "example0.lp")], models: :all)
-|> Course.display()
-```
-
-```elixir
 Clingo.Ground.to_string!(files: [Path.join(workdir, "example0.lp")])
 |> IO.puts()
 ```
+
+```elixir
+Clingo.Ground.to_string!(files: [Path.join(workdir, "example0.lp")], format: :reify)
+|> IO.puts()
+```
+
+The supplied example adds more kinds of rules. Read it before looking at
+their ground forms below.
 
 ```elixir
 Course.read(workdir, "example.lp") |> IO.puts()
@@ -821,3 +825,7 @@ Save edited files before running cleanup. Rerun this section’s workspace cell 
 File.rm_rf!(workdir)
 :ok
 ```
+
+## Continue with
+
+[Preference solving with repeated search](04-preference-solving.livemd)

@@ -1,3 +1,5 @@
+<!-- livebook:{"file_entries":[{"type":"url","name":"course.exs","url":"https://raw.githubusercontent.com/davfuenmayor/clingo_elixir/main/livebooks/support/course.exs"}]} -->
+
 # Optimization and projection
 
 ```elixir
@@ -5,24 +7,17 @@ Mix.install([
   {:clingo_elixir, "~> 0.1.0"},
   {:kino, "== 0.19.0"}
 ])
+
+Kino.nothing()
 ```
 
 ## Introduction
 
 Distinguish improving candidates from proven optima, and display filtering from model equivalence.
 
-Use a local Livebook **Standalone** runtime with Elixir 1.20 / OTP 29 on a
-[platform with an available bundle](../../README.md#platforms-and-installation).
-Setup installs Clingo's Elixir wrapper and Kino from Hex and downloads the
-matching native bundle. The examples use local data.
-
-Choose **Evaluate all**, or evaluate cells in order from the top. Worked examples
-check their stated answers; update those checks when editing ASP. Exercise
-templates are deliberately incomplete. File sections create disposable workspaces;
-download your edits before running their cleanup cell.
-
-New to Livebook? Start with the [launch guide](../intro.livemd).
-[Course contents](../README.md) · [Concept and API index](../CONCEPTS.md).
+Use the default **Standalone** runtime. Run Setup, then try the readiness
+query below. For runtime requirements and other lessons, see the
+[course index](../intro.livemd).
 
 - [Check your setup](#preliminaries-check-your-setup)
 - [Optimize costs without mistaking search progress for proof](#optimize-costs-without-mistaking-search-progress-for-proof)
@@ -34,7 +29,8 @@ confirms that the bundled clingo is running inside the notebook. Each solve
 closes its own native control; this check is safe to reevaluate.
 
 ```elixir
-Code.require_file(Path.expand("../support/course.exs", __DIR__))
+helper = Path.expand("../support/course.exs", __DIR__)
+Code.require_file(if File.regular?(helper), do: helper, else: Kino.FS.file_path("course.exs"))
 alias ASPCourse, as: Course
 alias Clingo.Control
 
@@ -49,7 +45,19 @@ Read optimization results and distinguish display filtering from projection.
 
 ### Choose the cheapest candidate
 
-The objective sums the selected fare. Search may report improving models before proving a minimum. optN asks for optimal-model enumeration; select snapshots whose proof flag is true rather than assuming the first model is optimal.
+The objective sums the selected fare. During search, a row tells you what
+Clingo has found and whether it has proved that nothing cheaper exists. Read
+these example rows from the same fare problem:
+
+| Shown answer | Cost | Optimality proven | What it tells you |
+| --- | --- | --- | --- |
+| `take(bus)` | `[3]` | false | The bus is feasible and might be improved upon |
+| `take(tram)` | `[1]` | true | The tram is feasible and no fare is lower |
+
+Read the proof flag to find the proven optima. Search order can vary.
+`--opt-mode=optN` first finds the minimum cost, then enumerates the
+models at that cost. With `models: :all`, `exhausted` tells you that
+the requested enumeration finished.
 
 ```elixir
 result =
@@ -73,7 +81,10 @@ Course.display(result)
 
 ### Showing less does not merge models
 
-Two hidden choices produce four models even when every shown set is empty. Projection onto the shown atoms identifies them as one projected answer. Use projection when your application defines equivalence through a visible signature.
+The four models pick neither hidden atom, either one, or both. `#show.`
+hides every atom, so those four rows look identical. `--project=show` keeps
+one representative when models agree on what is shown. Here they all agree
+on the empty shown set.
 
 ```elixir
 source = "{hidden(1..2)}. #show."
@@ -85,13 +96,24 @@ true = Enum.all?(plain.models, &(&1.shown == []))
 %{ordinary_models: length(plain.models), projected_models: length(projected.models)}
 ```
 
-### Try it yourself
+### Allow two fares to tie
 
-Give bus the same fare as tram. Which proven optimal shown answers should remain?
+Set the bus and tram fares to 1. Run the cell to collect the proven optima. You can change the fares without changing the result checks in the worked example.
 
-<details>
-<summary>Hint and expected result</summary>
+```elixir
+tied_fares = ~S"""
+fare(bus,1). fare(tram,1). fare(taxi,7).
+1 { take(Mode) : fare(Mode,Cost) } 1.
+#minimize { Cost,Mode : take(Mode), fare(Mode,Cost) }.
+#show take/1.
+"""
 
-Set fare(bus,1). The optimal cost is [1]; proven snapshots include take(bus) and take(tram). Compare sets and proof flags rather than the order of search snapshots.
+result = Clingo.solve!(tied_fares, models: :all, arguments: ["--opt-mode=optN"])
+Course.display(%{result | models: Enum.filter(result.models, & &1.optimality_proven)})
+```
 
-</details>
+Both `take(bus)` and `take(tram)` attain cost `[1]`. Their order in the output can vary.
+
+## Continue with
+
+[Answer set programming with Elixir](../intro.livemd)

@@ -1,3 +1,5 @@
+<!-- livebook:{"file_entries":[{"type":"url","name":"course.exs","url":"https://raw.githubusercontent.com/davfuenmayor/clingo_elixir/main/livebooks/support/course.exs"}]} -->
+
 # Negation, recursion and support
 
 ```elixir
@@ -5,24 +7,17 @@ Mix.install([
   {:clingo_elixir, "~> 0.1.0"},
   {:kino, "== 0.19.0"}
 ])
+
+Kino.nothing()
 ```
 
 ## Introduction
 
 Compare default and explicit negation, then explain why positive and negative cycles behave differently.
 
-Use a local Livebook **Standalone** runtime with Elixir 1.20 / OTP 29 on a
-[platform with an available bundle](../../README.md#platforms-and-installation).
-Setup installs Clingo's Elixir wrapper and Kino from Hex and downloads the
-matching native bundle. The examples use local data.
-
-Choose **Evaluate all**, or evaluate cells in order from the top. Worked examples
-check their stated answers; update those checks when editing ASP. Exercise
-templates are deliberately incomplete. File sections create disposable workspaces;
-download your edits before running their cleanup cell.
-
-New to Livebook? Start with the [launch guide](../intro.livemd).
-[Course contents](../README.md) · [Concept and API index](../CONCEPTS.md).
+Use the default **Standalone** runtime. Run Setup, then try the readiness
+query below. For runtime requirements and other lessons, see the
+[course index](../intro.livemd).
 
 - [Check your setup](#preliminaries-check-your-setup)
 - [Absence, explicit negation and recursion](#absence-explicit-negation-and-recursion)
@@ -40,7 +35,8 @@ confirms that the bundled clingo is running inside the notebook. Each solve
 closes its own native control; this check is safe to reevaluate.
 
 ```elixir
-Code.require_file(Path.expand("../support/course.exs", __DIR__))
+helper = Path.expand("../support/course.exs", __DIR__)
+Code.require_file(if File.regular?(helper), do: helper, else: Kino.FS.file_path("course.exs"))
 alias ASPCourse, as: Course
 alias Clingo.Control
 
@@ -53,29 +49,37 @@ Clingo.solve!("ready. #show ready/0.") |> Course.display()
 
 Distinguish unsupported atoms, default negation and explicit negative atoms.
 
-### Use absence as a condition
+### Keep only rooms with no booking
 
-The screening rule checks whether evidence is absent from a candidate model. Uma has evidence and Vic does not, so only Vic passes. This use of not does not construct an explicit negative evidence atom.
+Cedar and Elm are still suitable, but Cedar is booked. The new rule only
+derives `available(Room)` when the room is suitable and its booking is absent
+from the model. Elm qualifies because no rule or fact gives us
+`booked(elm)`. Maple also has no booking, but it fails the suitability
+condition. A booking fact added later can withdraw a previously derived
+availability.
 
 ```elixir
-result =
-  Clingo.solve!(
-    ~S"""
-    person(uma;vic).
-    evidence(uma).
-    passes(Person) :- person(Person), not evidence(Person).
-    #show passes/1.
-    """,
-    models: :all
-  )
+room_program = ~S"""
+room(cedar;elm;maple).
+large(cedar;elm).
+suitable(Room) :- room(Room), large(Room).
+booked(cedar).
+available(Room) :- suitable(Room), not booked(Room).
+#show available/1.
+"""
 
-[%{shown: ["passes(vic)"]}] = result.models
+result = Clingo.solve!(room_program, models: :all)
+[%{shown: ["available(elm)"]}] = result.models
 Course.display(result)
 ```
 
 ### Compare explicit alternatives
 
-The two default-negated rules support two alternative models. Replacing a predicate with its explicit negative form changes the vocabulary: -ready is an atom, while not ready tests absence. The same stable-model choice appears in both examples.
+In the first program, `tea` blocks the rule for `cocoa`, and `cocoa`
+blocks the rule for `tea`. In the second, `-ready` is explicit negative
+information. `not ready` is
+an absence test and can succeed even when neither `ready` nor `-ready`
+was derived.
 
 ```elixir
 alternatives = Clingo.solve!("tea :- not cocoa. cocoa :- not tea.", models: :all)
@@ -105,20 +109,25 @@ result =
 Course.display(result)
 ```
 
-### Try it yourself
+### Remove the starting point
 
-Remove reached(dock). from the recursive example. Predict whether the cycle can justify itself.
+Run the same cycle without a fact establishing where reachability starts.
 
-<details>
-<summary>Hint and expected result</summary>
+```elixir
+~S"""
+edge(dock,park). edge(park,dock).
+reached(To) :- reached(From), edge(From,To).
+#show reached/1.
+"""
+|> Clingo.solve!(models: :all)
+|> Course.display()
+```
 
-Keep both edge facts. The solve remains satisfiable, but the only shown set is empty: positive recursion needs external support.
-
-</details>
+The result has one model with no shown atoms. Neither edge supplies a starting point for the rule.
 
 ## Reason with missing evidence
 
-Run top to bottom. Edit the ASP inside the string, then reevaluate the cell and any dependent cells. Solves close their controls automatically. [Wrapper guide](../elixir/01-getting-started.livemd#getting-started-with-clingo_elixir) · [Lesson contents](../README.md).
+Run top to bottom. Edit the ASP inside the string, then reevaluate the cell and any dependent cells. Solves close their controls automatically. [Wrapper guide](../elixir/01-getting-started.livemd#getting-started-with-clingo_elixir) · [Lesson contents](../intro.livemd).
 
 This example reasons about evidence. Alex and Blair each have a reason to act; only Alex has a trace linking them to the event. `implicated(Person)` requires both a reason and a trace. `cleared(Person)` requires a reason and the absence of a trace in the answer set.
 
@@ -159,7 +168,7 @@ implicated(Person) :- reason(Person), trace(Person).
 
 ## Distinguish explicit and default negation
 
-Run top to bottom. Edit the ASP inside the string, then reevaluate the cell and any dependent cells. Solves close their controls automatically. [Wrapper guide](../elixir/01-getting-started.livemd#getting-started-with-clingo_elixir) · [Lesson contents](../README.md).
+Run top to bottom. Edit the ASP inside the string, then reevaluate the cell and any dependent cells. Solves close their controls automatically. [Wrapper guide](../elixir/01-getting-started.livemd#getting-started-with-clingo_elixir) · [Lesson contents](../intro.livemd).
 
 Explicit negation writes the opposite of an atom as `-airborne(...)`. Default negation writes an absence test as `not airborne(...)`. They play different roles: a consistent answer set cannot contain both an atom and its explicit opposite.
 
@@ -187,8 +196,6 @@ Try removing the show directive to inspect the distinction directly.
 ## Follow positive cycles
 
 Trace dependencies around each positive cycle. A cycle with no supporting fact cannot justify its own atoms. Compare that case with a cycle reached from an actual fact.
-
-The programs below are independent variations. Predict each answer set before running the cell. Edit one program in the list and compare its row again; answer-set order has no meaning.
 
 ```elixir
 programs = [
@@ -309,8 +316,6 @@ end)
 
 For each candidate answer set, interpret `not atom` as the absence of that atom. A successful candidate must also be justified by the resulting rules; absence tests alone do not supply positive support.
 
-The programs below are independent variations. Predict each answer set before running the cell. Edit one program in the list and compare its row again; answer-set order has no meaning.
-
 ```elixir
 programs = [
   ~S"""
@@ -423,8 +428,6 @@ end)
 ## Study mutual absence tests
 
 Run the programs with cyclic default negation. Check the actual model sets instead of applying ordinary implication intuition. Depending on the rules, there may be alternatives or no stable model.
-
-The programs below are independent variations. Predict each answer set before running the cell. Edit one program in the list and compare its row again; answer-set order has no meaning.
 
 ```elixir
 programs = [
@@ -558,8 +561,6 @@ end)
 
 Change the support or constraints around the negative cycle and observe the effect on stable models. An unsatisfiable result is a normal outcome; it is different from a parser error.
 
-The programs below are independent variations. Predict each answer set before running the cell. Edit one program in the list and compare its row again; answer-set order has no meaning.
-
 ```elixir
 programs = [
   ~S"""
@@ -662,3 +663,7 @@ programs
 end)
 |> Kino.DataTable.new()
 ```
+
+## Continue with
+
+[Choices, cardinalities and constraints](03-choices-and-constraints.livemd)

@@ -1,3 +1,5 @@
+<!-- livebook:{"file_entries":[{"type":"url","name":"course.exs","url":"https://raw.githubusercontent.com/davfuenmayor/clingo_elixir/main/livebooks/support/course.exs"},{"type":"url","name":"course.zip","url":"https://codeload.github.com/davfuenmayor/clingo_elixir/zip/refs/heads/main"}]} -->
+
 # Observers, propagators and search agents
 
 ```elixir
@@ -5,24 +7,17 @@ Mix.install([
   {:clingo_elixir, "~> 0.1.0"},
   {:kino, "== 0.19.0"}
 ])
+
+Kino.nothing()
 ```
 
 ## Introduction
 
 Observe grounding, trace assignments and distinguish passive checks from an actual constraint propagator. Develop solver-side and Sudoku agents as exercises.
 
-Use a local Livebook **Standalone** runtime with Elixir 1.20 / OTP 29 on a
-[platform with an available bundle](../../README.md#platforms-and-installation).
-Setup installs Clingo's Elixir wrapper and Kino from Hex and downloads the
-matching native bundle. The examples use local data.
-
-Choose **Evaluate all**, or evaluate cells in order from the top. Worked examples
-check their stated answers; update those checks when editing ASP. Exercise
-templates are deliberately incomplete. File sections create disposable workspaces;
-download your edits before running their cleanup cell.
-
-New to Livebook? Start with the [launch guide](../intro.livemd).
-[Course contents](../README.md) · [Concept and API index](../CONCEPTS.md).
+Use the default **Standalone** runtime. Run Setup, then try the readiness
+query below. For runtime requirements and other lessons, see the
+[course index](../intro.livemd).
 
 - [Check your setup](#preliminaries-check-your-setup)
 - [Observe grounding and search without changing answers](#observe-grounding-and-search-without-changing-answers)
@@ -37,7 +32,8 @@ confirms that the bundled clingo is running inside the notebook. Each solve
 closes its own native control; this check is safe to reevaluate.
 
 ```elixir
-Code.require_file(Path.expand("../support/course.exs", __DIR__))
+helper = Path.expand("../support/course.exs", __DIR__)
+Code.require_file(if File.regular?(helper), do: helper, else: Kino.FS.file_path("course.exs"))
 alias ASPCourse, as: Course
 alias Clingo.Control
 
@@ -48,7 +44,9 @@ Clingo.solve!("ready. #show ready/0.") |> Course.display()
 
 ### What you will learn
 
-Use real callbacks, distinguish snapshots from views, and recognize unfinished extensions.
+An observer reports what the grounder produces. A propagator runs
+during search and can affect which assignments survive. The first examples
+use both callbacks to read information while leaving the answers unchanged.
 
 ### Observe a grounded choice rule
 
@@ -108,16 +106,21 @@ result =
 Course.display(result)
 ```
 
-### Try it yourself
+### Rename the choice atom
 
-Rename notice to event in both passive callback examples. Should observing or checking change the number of answers?
+Use `event` in place of `notice`. The observer still only reads grounded rules, so both choices remain.
 
-<details>
-<summary>Hint and expected result</summary>
+```elixir
+Clingo.with_control([models: :all], fn control ->
+  Control.register_observer!(control, %{rule: fn _choice, _head, _body -> :ok end})
+  Control.add!(control, "{event}.")
+  Control.ground!(control)
+  Control.solve!(control)
+end)
+|> Course.display()
+```
 
-Both still enumerate two models. These callbacks inspect and report; they do not add clauses or propagate consequences. Scope views must not escape the callback.
-
-</details>
+The same principle applies to the passive assignment callback above. Neither callback adds clauses or propagates consequences.
 
 ## Observe search and add constraints on demand
 
@@ -253,3 +256,7 @@ File.rm_rf!(workdir)
 ## Design a Sudoku search agent
 
 Specialize a search agent for Sudoku. Use the given board to choose watches and interpret assignment changes, then implement the deductions and decision policy required by your design. This page is a project brief rather than an executable solution; start from the neighbouring agent skeleton and the wrapper’s callback examples.
+
+## Continue with
+
+[Theory constraints and solver evaluation](02-theory-constraints.livemd)

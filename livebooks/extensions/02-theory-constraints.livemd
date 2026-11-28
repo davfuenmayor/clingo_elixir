@@ -1,3 +1,5 @@
+<!-- livebook:{"file_entries":[{"type":"url","name":"course.exs","url":"https://raw.githubusercontent.com/davfuenmayor/clingo_elixir/main/livebooks/support/course.exs"},{"type":"url","name":"course.zip","url":"https://codeload.github.com/davfuenmayor/clingo_elixir/zip/refs/heads/main"}]} -->
+
 # Theory constraints and solver evaluation
 
 ```elixir
@@ -5,24 +7,17 @@ Mix.install([
   {:clingo_elixir, "~> 0.1.0"},
   {:kino, "== 0.19.0"}
 ])
+
+Kino.nothing()
 ```
 
 ## Introduction
 
 Separate theory syntax from semantics, design difference-logic and integer propagators, and compare equivalent scheduling formulations.
 
-Use a local Livebook **Standalone** runtime with Elixir 1.20 / OTP 29 on a
-[platform with an available bundle](../../README.md#platforms-and-installation).
-Setup installs Clingo's Elixir wrapper and Kino from Hex and downloads the
-matching native bundle. The examples use local data.
-
-Choose **Evaluate all**, or evaluate cells in order from the top. Worked examples
-check their stated answers; update those checks when editing ASP. Exercise
-templates are deliberately incomplete. File sections create disposable workspaces;
-download your edits before running their cleanup cell.
-
-New to Livebook? Start with the [launch guide](../intro.livemd).
-[Course contents](../README.md) · [Concept and API index](../CONCEPTS.md).
+Use the default **Standalone** runtime. Run Setup, then try the readiness
+query below. For runtime requirements and other lessons, see the
+[course index](../intro.livemd).
 
 - [Check your setup](#preliminaries-check-your-setup)
 - [Inspect theory syntax and choose the next extension](#inspect-theory-syntax-and-choose-the-next-extension)
@@ -37,7 +32,8 @@ confirms that the bundled clingo is running inside the notebook. Each solve
 closes its own native control; this check is safe to reevaluate.
 
 ```elixir
-Code.require_file(Path.expand("../support/course.exs", __DIR__))
+helper = Path.expand("../support/course.exs", __DIR__)
+Code.require_file(if File.regular?(helper), do: helper, else: Kino.FS.file_path("course.exs"))
 alias ASPCourse, as: Course
 alias Clingo.Control
 
@@ -48,7 +44,9 @@ Clingo.solve!("ready. #show ready/0.") |> Course.display()
 
 ### What you will learn
 
-Separate native theory syntax from an installed theory-solving implementation.
+A theory declaration tells Clingo how to read an expression inside
+a theory atom. Checking the meaning of that expression is separate. The
+example below grounds `2+3` so you can inspect its structure.
 
 ### Parsing a theory atom does not enforce arithmetic
 
@@ -90,16 +88,12 @@ The theory projects below describe checking constraints on complete candidates, 
 }
 ```
 
-### Try it yourself
+### Choose what the solver must enforce
 
-Write down a tiny arithmetic invariant that the declared sample theory does not check. Which extra component would enforce it?
-
-<details>
-<summary>Hint and expected result</summary>
-
-Parsing 2+3 does not install addition semantics or a constraint checker. A theory-aware propagator or an ordinary ASP encoding must define and enforce the intended invariant. Do not describe inspection as arithmetic solving.
-
-</details>
+Suppose an expression may only use numbers whose sum is at most four.
+The theory declaration above still allows `2+3` to be parsed and inspected.
+An ordinary ASP constraint or a theory-aware propagator must reject that
+assignment during solving.
 
 ## Extend solving with theory constraints
 
@@ -164,3 +158,7 @@ Save edited files before running cleanup. Rerun this section’s workspace cell 
 File.rm_rf!(workdir)
 :ok
 ```
+
+## Continue with
+
+[Meta-programming and program transformations](03-meta-programming.livemd)

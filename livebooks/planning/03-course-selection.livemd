@@ -1,0 +1,829 @@
+<!-- livebook:{"file_entries":[{"type":"url","name":"course.exs","url":"https://raw.githubusercontent.com/davfuenmayor/clingo_elixir/main/livebooks/support/course.exs"}]} -->
+
+# Project: choose courses for a timetable
+
+```elixir
+Mix.install([
+  {:clingo_elixir, "~> 0.1.0"},
+  {:kino, "== 0.19.0"}
+])
+
+Kino.nothing()
+```
+
+## Introduction
+
+Build a clash-free timetable from lecture and credit facts. Start by
+reading the input and letting Clingo choose a schedule. Then use a fixed
+enrollment to see how grounding and aggregates work. For a refresher, see
+[grounding](../language/04-domains-and-grounding.livemd)
+and [aggregates](../language/05-aggregates-and-conditionals.livemd).
+
+- [Check your setup](#preliminaries-check-your-setup)
+- [Read the timetable](#read-the-timetable)
+- [Choose a clash-free enrollment](#choose-a-clash-free-enrollment)
+- [Inspect a proposed enrollment](#inspect-a-proposed-enrollment)
+- [Apply aggregates to course selection](#apply-aggregates-to-course-selection)
+- [Clean up](#workspace-cleanup)
+
+## Preliminaries: check your setup
+
+Evaluate this cell after setup finishes. A **satisfiable** result showing `ready`
+confirms that the bundled clingo is running inside the notebook. Each solve
+closes its own native control; this check is safe to reevaluate.
+
+```elixir
+helper = Path.expand("../support/course.exs", __DIR__)
+Code.require_file(if File.regular?(helper), do: helper, else: Kino.FS.file_path("course.exs"))
+alias ASPCourse, as: Course
+
+Clingo.solve!("ready. #show ready/0.") |> Course.display()
+```
+
+## Read the timetable
+
+```elixir
+workdir = Course.workspace()
+```
+
+Courses have credit values, and lectures occupy a day and period. The
+next cell writes these facts into the workspace. The solver reads them
+through `files:`.
+
+```elixir
+Course.write(workdir, "facts.lp", ~S"""
+credits( asp,9).
+credits(  ml,9).
+credits(ling,6).
+credits(phil,9).
+lecture(asp,thu,3). lecture(asp,fri,3).
+lecture(ml,wed,2). lecture(ml,thu,3). lecture(ml,fri,4).
+lecture(ling,tue,1). lecture(ling,thu,2).
+lecture(phil,tue,3). lecture(phil,wed,4).
+""")
+```
+
+## Choose a clash-free enrollment
+
+Now give Clingo just the timetable facts, so it can choose the enrollment
+itself. Pick two courses, reject shared lecture slots, and require at least
+18 credits. ASP and ML overlap on Thursday. Linguistics is worth six
+credits, so the two answers are Philosophy with ASP and Philosophy with ML.
+
+```elixir
+~S"""
+2 { enrolled(C) : credits(C,_) } 2.
+:- enrolled(A), enrolled(B), A < B, lecture(A,Day,Slot), lecture(B,Day,Slot).
+:- #sum { N,C : enrolled(C), credits(C,N) } < 18.
+#show enrolled/1.
+"""
+|> Clingo.solve!(files: [Path.join(workdir, "facts.lp")], models: :all)
+|> Course.display()
+```
+
+## Inspect a proposed enrollment
+
+The rest of the project examines a fixed enrollment in smaller steps.
+Use these examples when you want to see how rules derive timetable facts
+and how aggregates count them.
+
+```elixir
+Clingo.solve!(files: [Path.join(workdir, "facts.lp")])
+|> Course.display()
+```
+
+```elixir
+Course.write(workdir, "enroll.lp", ~S"""
+enroll(asp). enroll(ml). enroll(ling).
+""")
+```
+
+### Bind variables
+
+Rules derive courses, days and slots from lecture facts. Repeated variable names connect argument positions within a rule. Positive domain atoms supply ground values.
+
+```elixir
+Course.write(workdir, "basic_1.lp", ~S"""
+course(C) :- lecture(C,D,P).
+   day(D) :- lecture(C,D,P).
+period(P) :- lecture(C,D,P).
+slot(D,P) :- lecture(C,D,P).
+""")
+```
+
+```elixir
+Course.write(workdir, "basic_2.lp", ~S"""
+some_lecture(D) :- enroll(C), lecture(C,D,P).
+""")
+```
+
+```elixir
+Clingo.solve!(
+  files: [
+    Path.join(workdir, "facts.lp"),
+    Path.join(workdir, "enroll.lp"),
+    Path.join(workdir, "basic_1.lp"),
+    Path.join(workdir, "basic_2.lp")
+  ]
+)
+|> Course.display()
+```
+
+```elixir
+Course.write(workdir, "show_some_lecture.lp", ~S"""
+#show some_lecture/1.
+""")
+```
+
+```elixir
+Clingo.solve!(
+  files: [
+    Path.join(workdir, "facts.lp"),
+    Path.join(workdir, "enroll.lp"),
+    Path.join(workdir, "basic_1.lp"),
+    Path.join(workdir, "basic_2.lp"),
+    Path.join(workdir, "show_some_lecture.lp")
+  ]
+)
+|> Course.display()
+```
+
+#### Give variables a domain
+
+The next example is deliberately unsafe. A variable used only in a head or an unbounded comparison cannot be grounded from a finite positive domain. The diagnostic identifies the offending variables.
+
+> **Note.** This example deliberately contains unsafe variables or an unfinished ellipsis. The cell displays the expected native diagnostic instead of stopping notebook evaluation.
+
+```elixir
+Course.expect_error(fn ->
+  Clingo.solve!(~S"""
+  course(C).
+  some_lecture(DD) :- enroll(C), lecture(C,D,P).
+  """)
+end)
+```
+
+### Calculate integer values
+
+Arithmetic derives workload from credits. With 30 hours per credit, these data yield 900 hours per semester and 42 per week. Integer division truncates the fractional part. Multiplication, remainder, powers and absolute values appear in the following examples.
+
+```elixir
+~S"""
+credits_per_semester(30).
+hours_per_credit(30).
+lecture_weeks(15).
+exam_weeks(6).
+hours_per_semester(Cr * H) :- credits_per_semester(Cr), hours_per_credit(H).
+hours_per_week(H/(L + E)) :- hours_per_semester(H), lecture_weeks(L), exam_weeks(E).
+#show hours_per_semester/1.
+#show hours_per_week/1.
+"""
+|> Clingo.solve!()
+|> Course.display()
+```
+
+```elixir
+~S"""
+left(7).
+right(2).
+minus ( L -  R ) :- left(L), right(R).
+modulo( L \  R ) :- left(L), right(R).
+power ( L ** R ) :- left(L), right(R).
+abs   (|  -  R|) :-          right(R).
+"""
+|> Clingo.solve!()
+|> Course.display()
+```
+
+### Parameterize the input
+
+The `hpc` constant changes hours per credit. In the complete workload program, setting it to 25 gives 750 semester hours and 35 weekly hours for these facts. A `#const` supplies a default; native `arguments:` can override it.
+
+```elixir
+~S"""
+credits_per_semester(30).
+hours_per_credit(hpc).
+"""
+|> Clingo.solve!(arguments: ["-c", "hpc=30"])
+|> Course.display()
+```
+
+```elixir
+~S"""
+credits_per_semester(30).
+hours_per_credit(hpc).
+#const hpc=25.
+"""
+|> Clingo.solve!()
+|> Course.display()
+```
+
+### Compare distinct terms
+
+The first conflict rule also matches a lecture against itself. Require different course IDs to avoid those false conflicts. Symbol ordering is useful for symmetry breaking, but lexical day-name order is not calendar order: use numbers or an explicit position relation.
+
+```elixir
+Course.write(workdir, "comparison_1.lp", ~S"""
+conflict(D,P) :- enroll(C1), lecture(C1,D,P),
+                 enroll(C2), lecture(C2,D,P).
+#show conflict/2.
+""")
+```
+
+```elixir
+Clingo.solve!(files: [Path.join(workdir, "facts.lp"), Path.join(workdir, "enroll.lp")])
+|> Course.display()
+```
+
+```elixir
+Clingo.solve!(
+  files: [
+    Path.join(workdir, "facts.lp"),
+    Path.join(workdir, "enroll.lp"),
+    Path.join(workdir, "comparison_1.lp")
+  ],
+  models: :all
+)
+|> Course.display()
+```
+
+```elixir
+Course.write(workdir, "comparison_2.lp", ~S"""
+conflict(D,P) :- enroll(C1), lecture(C1,D,P),
+                 enroll(C2), lecture(C2,D,P), C1 != C2.
+#show conflict/2.
+""")
+```
+
+```elixir
+Clingo.solve!(
+  files: [
+    Path.join(workdir, "facts.lp"),
+    Path.join(workdir, "enroll.lp"),
+    Path.join(workdir, "comparison_2.lp")
+  ],
+  models: :all
+)
+|> Course.display()
+```
+
+```elixir
+~S"""
+day(mon). day(tue). day(wed). day(thu). day(fri).
+before(D1,D2) :- day(D1), day(D2), D1 < D2.
+#show before/2.
+"""
+|> Clingo.solve!()
+|> Course.display()
+```
+
+```elixir
+~S"""
+day(1). day(2). day(3). day(4). day(5).
+before(D1,D2) :- day(D1), day(D2), D1 < D2.
+#show before/2.
+"""
+|> Clingo.solve!()
+|> Course.display()
+```
+
+```elixir
+~S"""
+day(mon). day(tue). day(wed). day(thu). day(fri).
+position(mon,1). position(tue,2). position(wed,3). position(thu,4). position(fri,5).
+before(D1,D2) :- day(D1), day(D2), position(D1,P1), position(D2,P2), P1 < P2.
+#show before/2.
+"""
+|> Clingo.solve!()
+|> Course.display()
+```
+
+```elixir
+~S"""
+  early(C,D) :- enroll(C), lecture(C,D,1).
+#show early/2.
+"""
+|> Clingo.solve!(files: [Path.join(workdir, "facts.lp"), Path.join(workdir, "enroll.lp")])
+|> Course.display()
+```
+
+### Generate finite ranges
+
+Intervals expand to their integer members. Variables may provide bounds when the surrounding rule safely binds them. Multiple intervals generate combinations of their members.
+
+```elixir
+~S"""
+day(1). day(2). day(3). day(4). day(5).
+"""
+|> Clingo.solve!()
+|> Course.display()
+```
+
+```elixir
+~S"""
+day(1..5).
+"""
+|> Clingo.solve!()
+|> Course.display()
+```
+
+```elixir
+~S"""
+day(D) :- D=1..5.
+"""
+|> Clingo.solve!()
+|> Course.display()
+```
+
+```elixir
+~S"""
+min(1). max(5).
+day(Min..Max) :- min(Min), max(Max).
+"""
+|> Clingo.solve!()
+|> Course.display()
+```
+
+```elixir
+~S"""
+min(1). max(5).
+day(D) :- D=Min..Max, min(Min), max(Max).
+"""
+|> Clingo.solve!()
+|> Course.display()
+```
+
+```elixir
+~S"""
+slot(1..5,1..4).
+"""
+|> Clingo.solve!()
+|> Course.display()
+```
+
+```elixir
+~S"""
+slot(D,P) :- D=1..5, P=1..4.
+"""
+|> Clingo.solve!()
+|> Course.display()
+```
+
+### Group alternatives with pools
+
+Semicolon pools abbreviate repeated facts or argument alternatives. They expand into ordinary instances; they do not introduce a special collection value.
+
+```elixir
+~S"""
+day(mon). day(tue). day(wed). day(thu). day(fri).
+"""
+|> Clingo.solve!()
+|> Course.display()
+```
+
+```elixir
+~S"""
+day(mon;tue;wed;thu;fri).
+"""
+|> Clingo.solve!()
+|> Course.display()
+```
+
+```elixir
+~S"""
+period(1..4).
+slot(mon,P;tue,P;wed,P;thu,P;fri,P) :- period(P).
+#show slot/2.
+"""
+|> Clingo.solve!(models: :all)
+|> Course.display()
+```
+
+### Ask whether a condition is absent
+
+A course with no early lecture is easier to describe by first deriving which courses have an early lecture, then using default negation. Requiring an acceptable lecture on every named weekday asks a different question and can reject otherwise acceptable courses.
+
+```elixir
+~S"""
+nice(C,D) :- lecture(C,D,P), P = 2..4.
+nice(C) :- nice(C,mon), nice(C,tue), nice(C,wed), nice(C,thu), nice(C,fri).
+#show nice/1.
+"""
+|> Clingo.solve!(files: [Path.join(workdir, "facts.lp")])
+|> Course.display()
+```
+
+```elixir
+~S"""
+#show lecture/3.
+"""
+|> Clingo.solve!(files: [Path.join(workdir, "facts.lp")])
+|> Course.display()
+```
+
+```elixir
+~S"""
+early(C,D) :- lecture(C,D,1).
+nice(C) :- course(C),
+           not early(C,mon), not early(C,tue), not early(C,wed), not early(C,thu), not early(C,fri).
+#show nice/1.
+"""
+|> Clingo.solve!(files: [Path.join(workdir, "facts.lp"), Path.join(workdir, "basic_1.lp")])
+|> Course.display()
+```
+
+```elixir
+~S"""
+early(C) :- lecture(C,D,1).
+nice(C) :- course(C), not early(C).
+#show nice/1.
+"""
+|> Clingo.solve!(files: [Path.join(workdir, "facts.lp"), Path.join(workdir, "basic_1.lp")])
+|> Course.display()
+```
+
+#### Negation still needs a domain
+
+Deleting the positive course atom leaves the variable unbounded. The expected error illustrates why an absence test is not a replacement for a positive domain.
+
+> **Note.** This example deliberately contains unsafe variables or an unfinished ellipsis. The cell displays the expected native diagnostic instead of stopping notebook evaluation.
+
+```elixir
+Course.expect_error(fn ->
+  Clingo.solve!(
+    ~S"""
+    early(C,D) :- lecture(C,D,1).
+    nice(C) :-
+               not early(C,mon), not early(C,tue), not early(C,wed), not early(C,thu), not early(C,fri).
+    early(C) :- lecture(C,D,1).
+    nice(C) :- not early(C).
+    """,
+    files: [Path.join(workdir, "facts.lp"), Path.join(workdir, "basic_1.lp")]
+  )
+end)
+```
+
+### Ignore an argument
+
+Use `_` when an argument’s actual value is irrelevant. Each anonymous occurrence is independent. In a negated atom, the anonymous position does not introduce a named global variable that must be bound elsewhere.
+
+```elixir
+~S"""
+slot(D,P) :- lecture(C,D,P).
+#show slot/2.
+"""
+|> Clingo.solve!(files: [Path.join(workdir, "facts.lp")])
+|> Course.display()
+```
+
+```elixir
+~S"""
+slot(D,P) :- lecture(_,D,P).
+#show slot/2.
+"""
+|> Clingo.solve!(files: [Path.join(workdir, "facts.lp")])
+|> Course.display()
+```
+
+#### Understand the anonymous argument
+
+An auxiliary predicate can express the existence test behind an anonymous argument. The next example makes that intermediate relation explicit. Compare its shown result with the shorter rule.
+
+```elixir
+~S"""
+aux_lecture(D,P) :- lecture(Item,D,P).
+slot(D,P) :- aux_lecture(D,P).
+#show slot/2.
+"""
+|> Clingo.solve!(files: [Path.join(workdir, "facts.lp")])
+|> Course.display()
+```
+
+```elixir
+~S"""
+early(C) :- lecture(C,D,1).
+nice :- not early(_).
+#show nice/0.
+"""
+|> Clingo.solve!(files: [Path.join(workdir, "facts.lp"), Path.join(workdir, "basic_1.lp")])
+|> Course.display()
+```
+
+```elixir
+~S"""
+early(C) :- lecture(C,D,1).
+aux_early :- early(C).
+nice :- not aux_early.
+#show nice/0.
+"""
+|> Clingo.solve!(files: [Path.join(workdir, "facts.lp"), Path.join(workdir, "basic_1.lp")])
+|> Course.display()
+```
+
+## Apply aggregates to course selection
+
+Keep the same timetable and enrollment. Count courses, lecture tuples
+and conflicting pairs. Counting a course once can give a different
+answer from counting every lecture it contributes.
+
+### Count selected atoms
+
+Cardinality expressions constrain how many conditional literals hold. The threshold can come from a constant or an input fact. Counting enrolled courses differs from counting individual lecture slots: repeated lectures must not accidentally multiply a course count.
+
+```elixir
+~S"""
+many_courses :- enroll(C1), enroll(C2), C1 != C2.
+"""
+|> Clingo.solve!(files: [Path.join(workdir, "enroll.lp")])
+|> Course.display()
+```
+
+```elixir
+~S"""
+many_courses :- enroll(C1), enroll(C2), C1 != C2,
+                enroll(C3), C1 != C3, C2 != C3.
+"""
+|> Clingo.solve!(files: [Path.join(workdir, "enroll.lp")])
+|> Course.display()
+```
+
+> **Note.** This example deliberately contains unsafe variables or an unfinished ellipsis. The cell displays the expected native diagnostic instead of stopping notebook evaluation.
+
+```elixir
+Course.expect_error(fn ->
+  Clingo.solve!(
+    ~S"""
+    many_courses :- enroll(C1), enroll(C2), C1 != C2, ...
+    """,
+    files: [Path.join(workdir, "enroll.lp")],
+    arguments: ["-c", "m=2"]
+  )
+end)
+```
+
+```elixir
+~S"""
+many_courses :- m { enroll(C) }.
+"""
+|> Clingo.solve!(files: [Path.join(workdir, "enroll.lp")], arguments: ["-c", "m=2"])
+|> Course.display()
+```
+
+```elixir
+~S"""
+many(m).
+many_courses :- many(M), M { enroll(C) }.
+"""
+|> Clingo.solve!(files: [Path.join(workdir, "enroll.lp")], arguments: ["-c", "m=2"])
+|> Course.display()
+```
+
+> **Note.** Use basic_1.lp, the domain file created earlier in this lesson.
+
+```elixir
+~S"""
+many(m).
+enroll(C,D) :- enroll(C), lecture(C,D,P).
+many_courses(D) :- day(D), many(M), M { enroll(C,D) }.
+#show many_courses/1.
+"""
+|> Clingo.solve!(
+  files: [
+    Path.join(workdir, "facts.lp"),
+    Path.join(workdir, "enroll.lp"),
+    Path.join(workdir, "basic_1.lp")
+  ],
+  arguments: ["-c", "m=2"]
+)
+|> Course.display()
+```
+
+> **Note.** Use basic_1.lp, the domain file created earlier in this lesson.
+
+```elixir
+~S"""
+many(m).
+many_courses(D) :- day(D), many(M), M { enroll(C) : lecture(C,D,P) }.
+#show many_courses/1.
+"""
+|> Clingo.solve!(
+  files: [
+    Path.join(workdir, "facts.lp"),
+    Path.join(workdir, "enroll.lp"),
+    Path.join(workdir, "basic_1.lp")
+  ],
+  arguments: ["-c", "m=2"]
+)
+|> Course.display()
+```
+
+```elixir
+~S"""
+#show enroll/1.
+#show lecture/3.
+"""
+|> Clingo.solve!(files: [Path.join(workdir, "facts.lp"), Path.join(workdir, "enroll.lp")])
+|> Course.display()
+```
+
+#### Choose the counted object
+
+The literal before a colon determines what is counted; the condition determines which instances participate. Local variables range inside the aggregate element. Global variables connect the aggregate to the rest of its rule.
+
+#### Compare cardinalities
+
+Lower and upper bounds can also be written with comparison operators. Identify the same counted set in each spelling before deciding whether the conditions are equivalent.
+
+> **Note.** Use basic_1.lp, the domain file created earlier in this lesson.
+
+```elixir
+~S"""
+many(m).
+many_courses(D) :- day(D), many(M), M { enroll(C) : lecture(C,D,P) }.
+some_courses(D) :- day(D), 1 { enroll(C) : lecture(C,D,P) } 2.
+#show many_courses/1.
+#show some_courses/1.
+"""
+|> Clingo.solve!(
+  files: [
+    Path.join(workdir, "facts.lp"),
+    Path.join(workdir, "enroll.lp"),
+    Path.join(workdir, "basic_1.lp")
+  ],
+  arguments: ["-c", "m=2"]
+)
+|> Course.display()
+```
+
+#### Count lectures instead of courses
+
+Put the lecture literal, including its slot, before the colon when separate lectures must contribute separately. Counting only the enrolled course would merge its repeated appearances.
+
+> **Note.** Use basic_1.lp, the domain file created earlier in this lesson.
+
+```elixir
+~S"""
+many(m).
+many_lectures(D) :- day(D), many(M), M { lecture(C,D,P) : enroll(C) }.
+lecture(ml,wed,1).
+#show many_lectures/1.
+"""
+|> Clingo.solve!(
+  files: [
+    Path.join(workdir, "facts.lp"),
+    Path.join(workdir, "enroll.lp"),
+    Path.join(workdir, "basic_1.lp")
+  ],
+  arguments: ["-c", "m=2"]
+)
+|> Course.display()
+```
+
+#### Keep variable scopes distinct
+
+Renaming a variable local to an aggregate element is harmless when done consistently in that element. Renaming a shared outer variable only inside the aggregate changes the condition. Compare all three rules rather than assuming they agree.
+
+```elixir
+~S"""
+day(mon;tue;wed;thu;fri).
+many(m).
+enroll(asp). lecture(asp,mon,1).
+enroll(ml).  lecture(ml,mon,1). lecture(ml,mon,4).
+extreme(D) :- day(D), many(M), M { enroll(C) : lecture(C,D,P), P <= 1 ;
+                                   enroll(C) : lecture(C,D,P), P >= 4 }.
+#show extreme/1.
+"""
+|> Clingo.solve!(arguments: ["-c", "m=2"])
+|> Course.display()
+```
+
+#### Check aggregate safety
+
+Global variables need suitable outer bindings; variables local to an aggregate element need suitable bindings inside that element. The next program deliberately violates these requirements.
+
+> **Note.** This example deliberately contains unsafe variables or an unfinished ellipsis. The cell displays the expected native diagnostic instead of stopping notebook evaluation.
+
+```elixir
+Course.expect_error(fn ->
+  Clingo.solve!(~S"""
+  extreme(D) :- day(D), many(M), M { enroll(C) : lecture(C,D,P), P <= 1 ;
+                                     enroll(C) : lecture(C,D,P), P >= 4 }.
+  extreme(D) :- day(D), many(M), M { enroll(C) : lecture(C,D,P), P <= 1 ;
+                                     not enroll(C) : lecture(C,D,P), P >= 4 }.
+  extreme(D) :- not day(D), many(M), M { enroll(C) : lecture(C,D,P), P <= 1 ;
+                                         enroll(C) : lecture(C,D,P), P >= 4 }.
+  extreme(D) :- day(D), many(M), M { enroll(C) : lecture(C,D,P), P <= 1 ;
+                                     enroll(C) : not lecture(C,D,P), P >= 4 }.
+  """)
+end)
+```
+
+### Count tuples
+
+`#count` counts distinct tuples satisfying its conditions. Include enough tuple components to distinguish the objects you intend to count. Omitting a component can merge two contributions; including a fixed global value does not distinguish additional tuples.
+
+> **Note.** Use basic_1.lp, the domain file created earlier in this lesson.
+
+```elixir
+~S"""
+many(m).
+many_courses(D) :- day(D), many(M), M { enroll(C) : lecture(C,D,P) }.
+#show many_courses/1.
+"""
+|> Clingo.solve!(
+  files: [
+    Path.join(workdir, "facts.lp"),
+    Path.join(workdir, "enroll.lp"),
+    Path.join(workdir, "basic_1.lp")
+  ],
+  arguments: ["-c", "m=2"]
+)
+|> Course.display()
+```
+
+#### Distinguish lecture tuples
+
+The following aggregates count different tuple representations. A day bound outside the aggregate is fixed for that instance; a lecture’s course and period distinguish the contributions.
+
+> **Note.** Use basic_1.lp, the domain file created earlier in this lesson.
+
+```elixir
+~S"""
+many(m).
+many_lectures(D) :- day(D), many(M), M { lecture(C,D,P) : enroll(C) }.
+lecture(ml,wed,1).
+#show many_lectures/1.
+"""
+|> Clingo.solve!(
+  files: [
+    Path.join(workdir, "facts.lp"),
+    Path.join(workdir, "enroll.lp"),
+    Path.join(workdir, "basic_1.lp")
+  ],
+  arguments: ["-c", "m=2"]
+)
+|> Course.display()
+```
+
+#### Aggregate overlapping lectures
+
+The next example counts lecture combinations at a slot. Inspect which tuple components identify a distinct conflict, and avoid counting one symmetric pair twice.
+
+> **Note.** Use basic_1.lp, the domain file created earlier in this lesson.
+
+```elixir
+~S"""
+many(m).
+conflict(D,P) :- enroll(C1), lecture(C1,D,P),
+                 enroll(C2), lecture(C2,D,P), C1 < C2.
+many_conflicts( courses) :- many(M), M #count {     C : conflict(D,P), lecture(C,D,P) }.
+many_conflicts(    days) :- many(M), M #count {     D : conflict(D,P), lecture(C,D,P) }.
+many_conflicts(   slots) :- many(M), M #count {   D,P : conflict(D,P), lecture(C,D,P) }.
+many_conflicts(lectures) :- many(M), M #count { C,D,P : conflict(D,P), lecture(C,D,P) }.
+#show many_conflicts/1.
+"""
+|> Clingo.solve!(
+  files: [
+    Path.join(workdir, "facts.lp"),
+    Path.join(workdir, "enroll.lp"),
+    Path.join(workdir, "basic_1.lp")
+  ],
+  arguments: ["-c", "m=2"]
+)
+|> Course.display()
+```
+
+#### Apply the same scope rules
+
+The safety example now uses count aggregates. Its error is expected.
+
+> **Note.** This example deliberately contains unsafe variables or an unfinished ellipsis. The cell displays the expected native diagnostic instead of stopping notebook evaluation.
+
+```elixir
+Course.expect_error(fn ->
+  Clingo.solve!(~S"""
+  extreme(D) :- day(D), many(M), M #count { C : enroll(C), lecture(C,D,P), P <= 1 ;
+                                            C : enroll(C), lecture(C,D,P), P >= 4 }.
+  extreme(D) :- day(D), many(M), M #count { C : enroll(C), lecture(C,D,P), P <= 1 ;
+                                            C : not enroll(C), lecture(C,D,P), P >= 4 }.
+  extreme(D) :- not day(D), many(M), M #count { C : enroll(C), lecture(C,D,P), P <= 1 ;
+                                                C : enroll(C), lecture(C,D,P), P >= 4 }.
+  extreme(D) :- day(D), many(M), M #count { C : enroll(C), lecture(C,D,P), P <= 1 ;
+                                            C : enroll(C), not lecture(C,D,P), P >= 4 }.
+  """)
+end)
+```
+
+## Workspace cleanup
+
+Run this when you're done. To start over, return to the workspace cell near
+the beginning of the project.
+
+```elixir
+File.rm_rf!(workdir)
+:ok
+```
+
+## Continue with
+
+[Course index](../intro.livemd)

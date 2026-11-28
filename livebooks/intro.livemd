@@ -1,97 +1,72 @@
-# Learn answer set programming with Elixir
+# Answer set programming with Elixir
 
-## Introduction
+## Start here
 
-Nineteen guided lessons introduce answer set programming (ASP), constraint
-modeling, search, and the Elixir wrapper. Clingo grounds and solves the ASP;
-Elixir supplies inputs and presents copied results in tables.
+Use the **Run in Livebook** badge, then open a lesson below and evaluate its
+cells in order. The default **Standalone** runtime needs 64-bit Elixir 1.20.x
+and OTP 29 or newer. On the first run, Setup installs the Hex dependencies and
+downloads the solver. Livebook fetches any files the lesson uses. The first
+result in **Preliminaries** should show `ready`.
 
-Start with **Facts, rules and alternatives** if ASP is new to you. Choose
-**Getting started with clingo_elixir** if you already know ASP. Each lesson
-contains its own setup and can be opened independently.
-
-## Open your first notebook
-
-1. Keep this repository on the same machine as your Livebook runtime. Use
-   **Elixir 1.20.x and OTP 29+**, both 64-bit, on a
-   [platform with an available bundle](../README.md#platforms-and-installation).
-   Clingo and the NIF are bundled; no separate solver or compiler is needed.
-2. If Livebook is not installed, install the version used to validate the course:
-
-   ```sh
-   mix escript.install hex livebook 0.19.9 --force
-   ```
-
-3. Open a terminal in the `clingo_elixir` project folder and start Livebook:
-
-   ```sh
-   ~/.mix/escripts/livebook server livebooks/intro.livemd
-   ```
-
-   On Windows, use PowerShell:
-
-   ```powershell
-   & "$HOME\.mix\escripts\livebook.bat" server livebooks/intro.livemd
-   ```
-
-   Open the local URL printed in the terminal if your browser does not open
-   automatically. Keep that terminal running while using the notebooks.
-4. Open [Facts, rules and alternatives](language/01-facts-and-rules.livemd) or
-   [Getting started with clingo_elixir](elixir/01-getting-started.livemd).
-   Use Livebook's default **Standalone** runtime and choose **Evaluate all**.
-5. Wait for setup to install `clingo_elixir` and Kino from Hex and download
-   the matching native bundle. The **Preliminaries** cell runs a clingo query. A **satisfiable**
-   table containing `ready` confirms that setup worked.
-
-Keep the `livebooks` directory together so the lessons can find their shared
-helper and input files. For a remote runtime, copy that directory to the
-machine running Livebook and use the Elixir/OTP versions above.
+The same steps apply on Windows, macOS, and supported Linux systems.
+See the [platform requirements](https://github.com/davfuenmayor/clingo_elixir/blob/main/MULTIPLATFORM.md).
 
 ## Choose a route
 
-### Learn ASP
+- **New to ASP.** Start with [facts and rules](language/01-facts-and-rules.livemd).
+  The next two lessons build a room reservation example through negation and
+  choices. Then try the first graph model.
+- **More ASP language.** Once you can read rules and constraints, start with
+  [domains and grounding](language/04-domains-and-grounding.livemd) and continue
+  through aggregates and optimization. The [timetable project](planning/03-course-selection.livemd)
+  applies grounding and aggregates in one notebook.
+- **Use Clingo from Elixir.** If you can already read a small ASP program,
+  start with [the Elixir wrapper](elixir/01-getting-started.livemd).
+- **Extend the solver.** After the Elixir route, start with
+  [observers and propagators](extensions/01-observers-and-propagators.livemd).
 
-Start with [facts and rules](language/01-facts-and-rules.livemd), then continue
-through [negation](language/02-negation-and-recursion.livemd),
-[choices and constraints](language/03-choices-and-constraints.livemd),
-[grounding and arithmetic](language/04-domains-and-grounding.livemd),
-[aggregates](language/05-aggregates-and-conditionals.livemd), and
-[optimization](language/06-optimization-and-projection.livemd).
+Use the **Continue with** link at the end of each lesson.
 
-### Model a problem
+## Lessons
 
-Explore [graphs and sets](modeling/01-graphs-and-sets.livemd),
-[grids and puzzles](modeling/02-grids-and-puzzles.livemd),
-[learning and configuration](modeling/03-learning-and-configuration.livemd),
-[planning](planning/01-actions-and-robots.livemd), and
-[scheduling](planning/02-scheduling-and-resources.livemd).
+| Topic | Notebook | What you'll practice |
+| --- | --- | --- |
+| ASP language | [Facts, rules and alternatives](language/01-facts-and-rules.livemd) | Derive consequences and choose which atoms to show |
+| | [Negation, recursion and support](language/02-negation-and-recursion.livemd) | Default negation, reachability and stable models |
+| | [Choices, cardinalities and constraints](language/03-choices-and-constraints.livemd) | Generate candidates, rule them out and count choices |
+| | [Domains, grounding and arithmetic](language/04-domains-and-grounding.livemd) | Variables, ranges, safety and arithmetic |
+| | [Aggregates and conditional literals](language/05-aggregates-and-conditionals.livemd) | Count, sum and group values |
+| | [Optimization and projection](language/06-optimization-and-projection.livemd) | Compare costs, prove optimality and project models |
+| Modeling | [Graphs, sets and Boolean clauses](modeling/01-graphs-and-sets.livemd) | Color graphs, select sets and satisfy clauses |
+| | [Grids and spatial puzzles](modeling/02-grids-and-puzzles.livemd) | Represent neighborhoods and grid constraints |
+| | [Learning and product configuration](modeling/03-learning-and-configuration.livemd) | Fit examples and choose compatible components |
+| Planning | [Actions, state transitions and robots](planning/01-actions-and-robots.livemd) | Model actions and search for plans |
+| | [Scheduling, staffing and resources](planning/02-scheduling-and-resources.livemd) | Assign tasks, shifts and shared resources |
+| | [Project: choose courses for a timetable](planning/03-course-selection.livemd) | Find two courses with enough credits and no clashes |
+| Elixir | [Getting started with clingo_elixir](elixir/01-getting-started.livemd) | Use `Clingo.solve!/2`, `Clingo.models/2` and `Clingo.with_control/2` |
+| | [Inputs, symbols, results and streams](elixir/02-inputs-results-and-streams.livemd) | Read files, pass typed symbols and stream models |
+| | [Incremental solving and changing inputs](elixir/03-incremental-solving.livemd) | Reuse controls with program parts, externals and assumptions |
+| | [Inspection, ASPIF and native export](elixir/04-inspection-and-export.livemd) | Inspect atoms and export ground programs |
+| Extensions | [Observers, propagators and search agents](extensions/01-observers-and-propagators.livemd) | Observe grounding and guide search with callbacks |
+| | [Theory constraints and solver evaluation](extensions/02-theory-constraints.livemd) | Parse theory syntax and enforce its meaning |
+| | [Meta-programming and program transformations](extensions/03-meta-programming.livemd) | Reify and transform programs |
+| | [Preference solving with repeated search](extensions/04-preference-solving.livemd) | Compare candidate models with preference rules |
 
-### Use the Elixir API
+## Exercise files and expected answers
 
-Read [Getting started](elixir/01-getting-started.livemd), then work with
-[inputs, results, and streams](elixir/02-inputs-results-and-streams.livemd),
-[incremental controls](elixir/03-incremental-solving.livemd), and
-[inspection and export](elixir/04-inspection-and-export.livemd).
+Pick a worked example and read the ASP inside the Elixir string. Each
+`Clingo.solve!` call starts a fresh problem. Examples that reuse a control
+call `Control.solve!` on that same control. Use the editable variations to
+make one change at a time. Model order can vary.
 
-The [course contents](README.md) links every lesson, including the advanced
-solver extensions. The [concept and API index](CONCEPTS.md) helps you find a
-particular operation.
+File exercises copy their inputs into an editable workspace. Run its setup
+cell before editing and download any changes you want to keep before cleanup.
+The notebooks provide the input files when opened by URL.
 
-## Work through a lesson
+In expected-answer JSON, `models: []` means there was no model. `models: [[]]`
+means there was a model with no shown atoms. A non-null `optimal_cost` lists
+the proven optimum. Wait for search to finish when comparing complete model
+sets. For all optimal models, use `--opt-mode=optN` and keep only those marked
+`optimality_proven`.
 
-Read the explanation, evaluate its cell, and inspect the returned models. Edit
-ASP inside an Elixir string and reevaluate that cell and its dependants. The
-**Evaluate all** action also works when starting a lesson again. Worked-answer
-checks describe the original input; update them when an edit changes the answer.
-
-Each ordinary solve closes its native control automatically. Incremental
-examples use scoped controls within one cell. File-based sections create
-editable copies of their inputs: run their workspace cell first, download
-changes you want to keep, then evaluate the cleanup cell. Rerunning the workspace
-cell gives you a fresh copy. Gated exercise cells stay disabled until you choose
-to run your completed encoding.
-
-If you update the checkout or replace a native bundle, restart the notebook
-runtime before evaluating again. Clingo remains loaded for that runtime's
-lifetime. Setup, inputs, solving, and presentation all stay local after the
-initial dependency installation.
+See [Livebook validation](VALIDATION.md) for maintainer checks.
