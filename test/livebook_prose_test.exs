@@ -3,7 +3,7 @@ defmodule Clingo.LivebookProseTest do
   @root Path.expand("../livebooks", __DIR__)
   test "rewritten numerical explanations match the actual workload program" do
     program =
-      cell_program("language/04-domains-and-grounding.livemd", "hours_per_semester(Cr * H)")
+      cell_program("planning/03-course-selection.livemd", "hours_per_semester(Cr * H)")
 
     assert [%{shown: ["hours_per_semester(900)", "hours_per_week(42)"]}] =
              Clingo.solve!(program).models
@@ -12,6 +12,18 @@ defmodule Clingo.LivebookProseTest do
 
     assert [%{shown: ["hours_per_semester(750)", "hours_per_week(35)"]}] =
              Clingo.solve!(program).models
+  end
+
+  test "the timetable project finds the two clash-free enrollments" do
+    path = "planning/03-course-selection.livemd"
+    facts = cell_program(path, "lecture(asp,thu,3).")
+    selection = cell_program(path, "#show enrolled/1.")
+    result = Clingo.solve!(facts <> selection, models: :all)
+
+    assert result.exhausted
+
+    assert Enum.sort(Enum.map(result.models, & &1.shown)) ==
+             [["enrolled(asp)", "enrolled(phil)"], ["enrolled(ml)", "enrolled(phil)"]]
   end
 
   test "bike and Latin-square counts in the rewritten lessons match their files" do

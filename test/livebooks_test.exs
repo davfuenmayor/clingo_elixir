@@ -39,8 +39,7 @@ defmodule Clingo.LivebooksTest do
   test "relative Markdown links and figures resolve" do
     paths = Path.wildcard(Path.join(@root, "**/*.livemd"))
 
-    paths =
-      paths ++ Enum.map(["README.md", "CONCEPTS.md", "VALIDATION.md"], &Path.join(@root, &1))
+    paths = paths ++ [Path.join(@root, "VALIDATION.md")]
 
     for path <- paths do
       links =
@@ -215,7 +214,7 @@ defmodule Clingo.LivebooksTest do
   end
 
   test "topic navigation links every teaching notebook" do
-    intro = File.read!(Path.join(@root, "README.md"))
+    intro = File.read!(Path.join(@root, "intro.livemd"))
 
     for path <- Path.wildcard(Path.join(@root, "*/*.livemd")) do
       assert intro =~ "](" <> Path.relative_to(path, @root) <> ")"

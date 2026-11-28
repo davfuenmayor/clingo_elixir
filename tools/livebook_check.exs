@@ -61,7 +61,6 @@ defmodule Clingo.LivebookCheck do
         "Makefile",
         "tools/api_scope.json",
         "tools/check_livebooks.exs",
-        "tools/index_livebooks.py",
         "test/**/*",
         "tools/livebook_check.exs",
         "tools/livebook_runtime_check.exs",

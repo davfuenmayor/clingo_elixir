@@ -27,7 +27,7 @@ Reports are generated under `_build/validation/`, rather than committed or shipp
 The package checker retains its accepted archive at `_release/clingo_elixir.tar`
 and records its checksum in `_build/validation/package.json`. It requires root
 for its isolated minimal-runtime check and never publishes a package.
-The Livebook launcher requires Livebook 0.19.9; see [setup](../livebooks/README.md).
+The Livebook launcher requires Livebook 0.19.9. See the [course index](../livebooks/intro.livemd).
 
 ## Scope
 
@@ -52,8 +52,7 @@ DIMACS and application output. The minimal runtime has no libffi, Mix, compiler,
 CMake or Python. Normal package installation needs no native build tools;
 explicit source builds and contributor probes do.
 
-The launch guide introduces 19 lessons spanning five topics with 409 executable
-cells and 60 linked assets.
+The launch guide introduces 20 notebooks spanning five topics and 60 linked assets.
 Native tests check lesson claims, model sets and links. Separate tools evaluate
 cells and import/evaluate fresh real Livebook sessions. Their reports record
 content fingerprints, versions and full versus subset coverage. See

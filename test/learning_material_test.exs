@@ -1,15 +1,22 @@
 defmodule Clingo.LearningMaterialTest do
   use ExUnit.Case, async: true
   @root Path.expand("..", __DIR__)
-  test "language exercise hints agree with modified worked programs" do
+  test "language tutorial variations agree with the worked programs" do
+    rooms = program("language/01-facts-and-rules", "suitable(Room) :-")
+
+    assert [%{shown: ["suitable(cedar)", "suitable(elm)", "suitable(maple)"]}] =
+             Clingo.solve!(rooms <> "large(maple).").models
+
     recursion = program("language/02-negation-and-recursion", "reached(dock).")
     assert [%{shown: []}] = Clingo.solve!(String.replace(recursion, "reached(dock).", "")).models
 
-    choice = program("language/03-choices-and-constraints", "1 { assigned")
+    rooms = program("language/03-choices-and-constraints", "booked(maple).")
 
-    assert length(
-             Clingo.solve!(String.replace(choice, "1 { assigned", "0 { assigned"), models: :all).models
-           ) == 3
+    reservations =
+      Clingo.solve!(rooms <> "0 { reserve(Room) : available(Room) } 1.", models: :all)
+
+    assert Enum.sort(Enum.map(reservations.models, & &1.shown)) ==
+             [[], ["reserve(cedar)"], ["reserve(elm)"]]
 
     conditional = program("language/05-aggregates-and-conditionals", "complete :-")
     assert [%{shown: ["complete"]}] = Clingo.solve!(conditional <> " ok(blue).").models
@@ -28,7 +35,7 @@ defmodule Clingo.LearningMaterialTest do
     assert Enum.all?(optimal, &(&1.cost == [1]))
   end
 
-  test "modeling exercise hints agree with modified worked programs" do
+  test "modeling tutorial variations agree with the worked programs" do
     graph = program("modeling/01-graphs-and-sets", "picked(V) : vertex(V)")
     assert Clingo.solve!(graph <> " edge(1,3).").status == :unsatisfiable
 

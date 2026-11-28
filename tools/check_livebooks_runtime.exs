@@ -1,4 +1,4 @@
-# Run against a local Livebook 0.19.9 node. See livebooks/README.md.
+# Run against a local Livebook 0.19.9 node. See livebooks/VALIDATION.md.
 [target | options] = System.argv()
 unless options in [[], ["downloads"]], do: raise("usage: NODE [downloads]")
 server = String.to_atom(target)

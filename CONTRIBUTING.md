@@ -37,4 +37,4 @@ callbacks, the dispatcher, or resource cleanup.
 ## Change a lesson
 
 Run the [Livebook checks](livebooks/VALIDATION.md) after editing a lesson.
-Run `python3 tools/index_livebooks.py` when changing the lesson inventory.
+Update the [course index](livebooks/intro.livemd) when adding or moving a lesson.
