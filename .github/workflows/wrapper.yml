@@ -1,0 +1,44 @@
+name: Wrapper checks
+on:
+  pull_request:
+    paths: &wrapper_paths
+      - 'lib/**'
+      - 'mix.exs'
+      - 'test/**'
+      - 'native/manifest.json'
+      - 'tools/check_package.exs'
+      - '.github/workflows/wrapper.yml'
+  push:
+    branches: [main]
+    paths: *wrapper_paths
+
+permissions:
+  contents: read
+concurrency:
+  group: wrapper-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@0f75c29430f34bb5af4cce5e3b7f6a8860fca236
+        with:
+          otp-version: '29'
+          elixir-version: '1.20'
+      - name: Check the package and run tests with the released bundle
+        run: |
+          mix local.hex --force
+          mix hex.build -o "$RUNNER_TEMP/clingo.tar"
+          elixir tools/check_package.exs "$RUNNER_TEMP/clingo.tar" --source-only
+          fingerprint=$(elixir -e 'Mix.start(); Code.require_file("mix.exs"); IO.write(Mix.Tasks.Compile.ClingoElixir.source_fingerprint())')
+          if [ "$fingerprint" = "$(jq -r .source_sha256 native/manifest.json)" ] &&
+             [ "$(jq -r '.artifacts["linux-x86_64"]' native/manifest.json)" != null ]; then
+            CLINGO_RETAINED_COVERAGE=1 mix test
+          else
+            echo 'No published bundle matches these native inputs.'
+          fi

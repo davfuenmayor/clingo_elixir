@@ -25,28 +25,21 @@ end)
 
 ## Platforms and installation
 
-Requires 64-bit Elixir 1.20 and OTP 29 or newer. The source targets patched
-[clingo 5.8.3](https://github.com/potassco/clingo/releases/tag/v5.8.3).
-Build locally from the checkout:
+Add the Hex dependency:
 
-```sh
-tools/bootstrap.sh
-CLINGO_PREFIX="$PWD/_upstream" mix test
+```elixir
+{:clingo_elixir, "~> 0.1.0"}
 ```
 
-If you already cloned upstream alongside this repo, run
-`CLINGO_SOURCE="$PWD/../clingo" tools/bootstrap.sh` to reuse it. The builder
-takes the pinned commit from the clone.
-
-Mix also accepts a complete 5.8.3 bundle via `CLINGO_ELIXIR_BUNDLE`. See
-[MULTIPLATFORM.md](MULTIPLATFORM.md) for build prerequisites, target status,
-and bundle overrides.
+Requires Elixir 1.20 and 64-bit Erlang/OTP 29 or newer. Mix downloads the
+[clingo 5.8.3](https://github.com/potassco/clingo/releases/tag/v5.8.3) runtime
+for Linux (x86-64 and ARM64), macOS (Intel and Apple Silicon) and Windows
+(x86-64). See [MULTIPLATFORM.md](MULTIPLATFORM.md) to build your own bundle.
 
 ## Learn and extend
 
 - [Elixir API](docs/ELIXIR_API.md) covers solving, callbacks, ASTs, and export.
 - [Livebook course](livebooks/intro.livemd) starts with ASP facts and rules.
-  Run it with the same native runtime selected for Mix.
 - [Contributor guide](CONTRIBUTING.md) covers bindings, testing, and ownership.
 
 Licensed under [MIT](LICENSE). Vendored material retains its original licenses.

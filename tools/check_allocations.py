@@ -10,13 +10,17 @@ from concurrent.futures import ThreadPoolExecutor
 
 root = Path(__file__).resolve().parents[1]
 (root / '_build/validation').mkdir(parents=True, exist_ok=True)
+prefix = Path(os.environ.get("CLINGO_PREFIX", root / "_upstream")).resolve()
+build_env = dict(os.environ, CLINGO_PREFIX=str(prefix), MIX_ENV="dev")
+make = ["make", "DESTDIR=_build/dev/lib/clingo_elixir/priv"]
+
 def restore():
-    subprocess.run(["make", "clean"], cwd=root, check=True, stdout=subprocess.DEVNULL)
-    subprocess.run(["make"], cwd=root, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(make + ["clean"], cwd=root, check=True, stdout=subprocess.DEVNULL)
+
 atexit.register(restore)
-subprocess.run(["make", "clean"], cwd=root, check=True, stdout=subprocess.DEVNULL)
-subprocess.run(["make", "CFLAGS=-O2 -g -Wall -Wextra -std=c11 -DCLINGO_FAULT_INJECTION"], cwd=root, check=True)
-subprocess.run(["mix", "compile"], cwd=root, check=True)
+restore()
+subprocess.run(make + ["CFLAGS=-O2 -g -Wall -Wextra -std=c11 -DCLINGO_FAULT_INJECTION"], cwd=root, env=build_env, check=True)
+subprocess.run(["mix", "compile"], cwd=root, env=build_env, check=True)
 with tempfile.TemporaryDirectory(prefix="clingo-allocation-") as directory:
     library = str(Path(directory) / "allocation_fault.so")
     subprocess.run(["cc", "-shared", "-fPIC", "-O0", "-Wall", "-Wextra", "-o", library,

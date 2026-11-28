@@ -2,7 +2,7 @@
 
 ```elixir
 Mix.install([
-  {:clingo_elixir, path: Path.expand("../..", __DIR__)},
+  {:clingo_elixir, "~> 0.1.0"},
   {:kino, "== 0.19.0"}
 ])
 ```

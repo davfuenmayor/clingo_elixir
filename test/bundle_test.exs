@@ -32,10 +32,11 @@ defmodule Clingo.BundleTest do
 
     {output, status} =
       run(ctx, archive, """
-      true = File.regular?("priv/#{file}")
-      File.rm!("priv/#{file}")
+      installed = Path.join(Mix.Project.app_path(), "priv/#{file}")
+      true = File.regular?(installed)
+      File.rm!(installed)
       Mix.Task.rerun("compile.clingo_elixir")
-      true = File.regular?("priv/#{file}")
+      true = File.regular?(installed)
       IO.puts("BUNDLE_RESTORED")
       """)
 
@@ -49,7 +50,7 @@ defmodule Clingo.BundleTest do
     {output, status} = run(ctx, archive)
     assert status != 0
     assert output =~ "checksum mismatch"
-    refute File.exists?(Path.join(ctx.root, "priv/.bundle"))
+    refute File.exists?(Path.join(ctx.root, "_build/dev/lib/clingo_elixir/priv/.bundle"))
   end
 
   test "a valid checksum cannot override the archive target", ctx do
@@ -57,7 +58,7 @@ defmodule Clingo.BundleTest do
     {output, status} = run(ctx, archive)
     assert status != 0
     assert output =~ "bundle does not match"
-    refute File.exists?(Path.join(ctx.root, "priv/.bundle"))
+    refute File.exists?(Path.join(ctx.root, "_build/dev/lib/clingo_elixir/priv/.bundle"))
   end
 
   test "installation rejects an incomplete bundle with a valid checksum", ctx do
@@ -65,7 +66,7 @@ defmodule Clingo.BundleTest do
     {output, status} = run(ctx, archive)
     assert status != 0
     assert output =~ "missing native files"
-    refute File.exists?(Path.join(ctx.root, "priv/.bundle"))
+    refute File.exists?(Path.join(ctx.root, "_build/dev/lib/clingo_elixir/priv/.bundle"))
   end
 
   defp bundle(ctx, target) do

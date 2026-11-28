@@ -47,6 +47,7 @@ defmodule Clingo.LivebookCheck do
 
   def fingerprints(root) do
     root = Path.expand(root)
+
     paths =
       [
         "livebooks/**/*.livemd",
@@ -54,7 +55,7 @@ defmodule Clingo.LivebookCheck do
         "livebooks/assets/**/*",
         "lib/**/*",
         "c_src/**/*",
-        "priv/*",
+        "native/manifest.json",
         "mix.exs",
         "mix.lock",
         "Makefile",

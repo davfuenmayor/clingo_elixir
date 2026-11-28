@@ -9,12 +9,13 @@ if [[ "$sanitizers" != address,undefined && "$sanitizers" != thread ]]; then
 fi
 mode=${sanitizers//,/-}
 prefix="$project_root/_upstream-$mode"
-restore() { make clean >/dev/null; make >/dev/null; }
+destination="_build/test/lib/clingo_elixir/priv"
+restore() { make clean DESTDIR="$destination" >/dev/null; }
 trap restore EXIT
 CLINGO_BUILD_DIR="$project_root/_native-$mode" CLINGO_INSTALL_DIR="$prefix" \
   CLINGO_SANITIZERS="$sanitizers" ./tools/bootstrap.sh
-make clean
-make CLINGO_PREFIX="$prefix" CFLAGS="-O1 -g -Wall -Wextra -std=c11 -fsanitize=$sanitizers -fno-omit-frame-pointer"
+make clean DESTDIR="$destination"
+make DESTDIR="$destination" CLINGO_PREFIX="$prefix" CFLAGS="-O1 -g -Wall -Wextra -std=c11 -fsanitize=$sanitizers -fno-omit-frame-pointer"
 if [[ "$sanitizers" == thread ]]; then
   # Fail closed if the launcher ever stops detecting instrumented NIF races.
   probe_dir=$(mktemp -d)

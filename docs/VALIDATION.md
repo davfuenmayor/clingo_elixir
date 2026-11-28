@@ -1,15 +1,14 @@
 # Validation
 
-See [MULTIPLATFORM.md](../MULTIPLATFORM.md) for bundle construction, target
-status, platform test procedures, and remaining native-runner checks. The
-reference native host is Debian 13 / glibc 2.41, Elixir 1.20.4, OTP 29 and
+See [MULTIPLATFORM.md](../MULTIPLATFORM.md) for building, testing and releasing
+bundles. The reference native host is Debian 13 / glibc 2.41, Elixir 1.20.4, OTP 29 and
 GCC 14.2, using pinned, patched clingo 5.8.3. Optional Python/Lua builds
 remain unvalidated.
 
 ## Reproduce checks
 
-Run native rebuild checks sequentially: allocation and sanitizer tools temporarily
-replace the delivery library and restore the normal build afterward.
+Run native rebuild checks sequentially. Allocation and sanitizer probes use
+instrumented source builds.
 
 ```sh
 CLINGO_RETAINED_COVERAGE=1 mix test
@@ -46,7 +45,7 @@ Allocation probes inject wrapper heap, ERTS environment/resource and upstream
 construction failures in separate VMs, checking failure propagation and recovery.
 These are bounded probes, not exhaustive allocation-failure coverage.
 
-Package acceptance builds the actual Hex archive, installs its checked bundle
+Package acceptance builds the Hex source archive, installs the checked runtime bundle
 with build tools absent from `PATH`, relocates the application and exercises native solving,
 parallel controls, integer boundaries, grounding callbacks, ASTs, ASPIF/reification,
 DIMACS and application output. The minimal runtime has no libffi, Mix, compiler,

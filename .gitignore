@@ -14,6 +14,7 @@
 
 # Compiled runtime assets
 /priv/
+/native/*.tar.gz*
 
 # Crash dumps and Python caches
 /core*

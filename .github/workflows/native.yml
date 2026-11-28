@@ -1,0 +1,100 @@
+name: Native Clingo builds
+on:
+  pull_request:
+    paths: &native_paths
+      - '.gitattributes'
+      - 'c_src/**'
+      - 'Makefile'
+      - 'native/licenses/**'
+      - 'tools/patches/**'
+      - 'tools/prepare-source.sh'
+      - 'tools/build-runtime.sh'
+      - '.github/workflows/native.yml'
+  push:
+    branches: [main]
+    paths: *native_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: native-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: linux-x86_64 }
+          - { runner: ubuntu-24.04-arm, target: linux-aarch64 }
+          - { runner: macos-15-intel, target: macos-x86_64 }
+          - { runner: macos-15, target: macos-aarch64 }
+          - { runner: windows-2022, target: windows-x86_64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      CLINGO_TARGET: ${{ matrix.target }}
+      BUILD_JOBS: '3'
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@0f75c29430f34bb5af4cce5e3b7f6a8860fca236
+        with:
+          otp-version: '29'
+          elixir-version: '1.20'
+      - name: Install Linux build tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y cmake ninja-build patchelf
+      - name: Install Mac build tools
+        if: runner.os == 'macOS'
+        run: |
+          for tool in cmake ninja; do
+            command -v "$tool" >/dev/null || brew install "$tool"
+          done
+      - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e
+        if: runner.os == 'Windows'
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          update: true
+          install: >-
+            git curl tar make mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja mingw-w64-x86_64-binutils
+      - name: Build Unix bundle
+        if: runner.os != 'Windows'
+        run: |
+          tools/build-runtime.sh
+          archive=("$PWD"/_release/native/*.tar.gz)
+          test -f "${archive[0]}"
+          echo "CLINGO_ELIXIR_BUNDLE=${archive[0]}" >> "$GITHUB_ENV"
+      - name: Build Windows bundle
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          set -e
+          tools/build-runtime.sh
+          archive=("$PWD"/_release/native/*.tar.gz)
+          test -f "${archive[0]}"
+          echo "CLINGO_ELIXIR_BUNDLE=$(cygpath -m "${archive[0]}")" >> "$GITHUB_ENV"
+      - name: Install and run the Hex source package
+        run: |
+          mix local.hex --force
+          mix hex.build -o "$RUNNER_TEMP/clingo.tar"
+          elixir tools/check_package.exs "$RUNNER_TEMP/clingo.tar"
+      - name: Run the full functional suite
+        if: matrix.target == 'linux-x86_64'
+        run: CLINGO_RETAINED_COVERAGE=1 mix test
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: native-${{ matrix.target }}
+          path: _release/native/*
+          compression-level: 0
+          if-no-files-found: error

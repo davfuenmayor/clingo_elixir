@@ -1,9 +1,7 @@
-# Native runtime bundles
+# Native bundles
 
-Mix checks the checksum, target, C header, and required native files before
-installing `clingo-5.8.3-<target>.tar.gz`. A complete archive contains the
-patched library, NIF, CLI driver, header, and licenses.
+The checksum manifest ships with the Hex package. Runtime archives are GitHub
+Release assets. The archives include patched [clingo](https://github.com/potassco/clingo),
+its upstream patch record and the applicable [licenses](licenses/).
 
-The tracked 5.8.2 archives belong to the previous runtime. Build 5.8.3 from
-source or select a matching bundle. See [MULTIPLATFORM.md](../MULTIPLATFORM.md)
-for platform status, build/test commands, and overrides.
+See [build and release instructions](../MULTIPLATFORM.md).

@@ -5,11 +5,12 @@ Describe changes in terms of the public behavior they affect.
 
 ## Build and test
 
-Follow the [source build instructions](README.md#platforms-and-installation).
+Follow the [native build instructions](MULTIPLATFORM.md).
 Use `mix format` for Elixir and `clang-format` for handwritten C. Generate
 bindings with Clang and Python.
 
 ```sh
+tools/bootstrap.sh
 export CLINGO_PREFIX="$PWD/_upstream"
 CLINGO_RETAINED_COVERAGE=1 mix test
 python3 tools/check_generation.py

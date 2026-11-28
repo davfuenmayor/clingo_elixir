@@ -8,7 +8,7 @@ defmodule Clingo.RuntimeTest do
     app = Path.join(root, "clingo_elixir")
     File.mkdir_p!(app)
     File.cp_r!(Path.dirname(:code.which(Clingo)), Path.join(app, "ebin"))
-    File.cp_r!("priv", Path.join(app, "priv"))
+    File.cp_r!(:code.priv_dir(:clingo_elixir), Path.join(app, "priv"))
     path = Path.join(root, "check.exs")
 
     File.write!(path, """
