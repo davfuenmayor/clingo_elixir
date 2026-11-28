@@ -26,14 +26,22 @@ unless options == ["--source-only"] do
 
   :ok = :erl_tar.extract({:binary, contents}, [:compressed, {:cwd, String.to_charlist(source)}])
   # Windows keeps the loaded DLL open until this VM exits.
+  IO.puts("Installing the unpacked Hex package")
   Mix.install([{:clingo_elixir, path: source}])
   false = File.exists?(Path.join(source, "priv"))
+
+  IO.puts("Loading the Clingo NIF and checking its version")
   {5, 8, 3} = Clingo.version()
+
+  IO.puts("Solving with a grounding callback")
 
   %{status: :satisfiable, models: [%{shown: ["a(42)"]}]} =
     Clingo.solve!("a(@value()).", context: %{"value" => fn [] -> Clingo.Symbol.number(42) end})
 
+  IO.puts("Reading one model from an asynchronous stream")
   [%{shown: _}] = Clingo.models("{a;b}.", models: :all, async: true) |> Enum.take(1)
+
+  IO.puts("Running the bundled CLI")
   %{exit_code: 0, output: output} = Clingo.CLI.run!(["--version"])
   true = String.contains?(output, "5.8.3")
   IO.puts("PASS fresh package install, native solving, callback, stream, and CLI")

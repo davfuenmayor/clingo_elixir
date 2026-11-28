@@ -15,6 +15,11 @@ cache=${CLINGO_BUILD_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/clingo-elixir/$target
 artifacts=${CLINGO_ARTIFACT_DIR:-"$PWD/_release/native"}
 mkdir -p "$cache" "$artifacts"
 cache=$(cd "$cache" && pwd -P)
+if [ "$host" = windows-x86_64 ]; then
+  # CMake, MinGW and Erlang share these paths with MSYS tools.
+  cache=$(cygpath -am "$cache")
+  artifacts=$(cygpath -am "$artifacts")
+fi
 checkout=${CLINGO_SOURCE:-${XDG_CACHE_HOME:-$HOME/.cache}/clingo-elixir/source-$clingo_version}
 prepare_source "$checkout" "$cache"
 cc=${CC:-cc}
