@@ -15,6 +15,8 @@ upstream release. The patched files retain their upstream licenses.
   progress.
 - **Statistics.** A narrow mutex guards registration and lookup of statistics
   vtables. It releases before calling a vtable.
+- **Control initialization.** Set the solver's theory output when parsing,
+  after the control's solver facade has been constructed.
 
 Run the integer boundary tests and ASan/UBSan checks for lexer changes. The
 standalone probes in `tools/reproduce_integer_literals.c` and

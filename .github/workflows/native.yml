@@ -85,10 +85,21 @@ jobs:
           test -f "${archive[0]}"
           echo "CLINGO_ELIXIR_BUNDLE=$(cygpath -m "${archive[0]}")" >> "$GITHUB_ENV"
       - name: Install and run the Hex source package
+        id: package
         run: |
           mix local.hex --force
           mix hex.build -o "$RUNNER_TEMP/clingo.tar"
           elixir tools/check_package.exs "$RUNNER_TEMP/clingo.tar"
+      - name: Print macOS crash reports
+        if: failure() && runner.os == 'macOS' && steps.package.outcome == 'failure'
+        run: |
+          for report in "$HOME"/Library/Logs/DiagnosticReports/beam*.ips "$HOME"/Library/Logs/DiagnosticReports/beam*.crash; do
+            if [ -f "$report" ]; then
+              echo "::group::$(basename "$report")"
+              cat "$report"
+              echo '::endgroup::'
+            fi
+          done
       - name: Run the full functional suite
         if: matrix.target == 'linux-x86_64'
         run: CLINGO_RETAINED_COVERAGE=1 mix test

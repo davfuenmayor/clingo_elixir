@@ -33,6 +33,9 @@ unless options == ["--source-only"] do
   IO.puts("Loading the Clingo NIF and checking its version")
   {5, 8, 3} = Clingo.version()
 
+  IO.puts("Solving a fact")
+  %{status: :satisfiable, models: [%{shown: ["a"]}]} = Clingo.solve!("a.")
+
   IO.puts("Solving with a grounding callback")
 
   %{status: :satisfiable, models: [%{shown: ["a(42)"]}]} =

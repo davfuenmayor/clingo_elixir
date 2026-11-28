@@ -80,13 +80,23 @@ cp "$clingo_patch" "$cache/install/share/clingo_elixir/upstream.patch"
 # Build against pinned OTP 29 headers regardless of the host OTP version.
 mkdir -p "$cache/otp"
 for file in erl_nif.h erl_drv_nif.h erl_nif_api_funcs.h; do
-  [ -f "$cache/otp/$file" ] || curl -fLsS --retry 3 --connect-timeout 15 "https://raw.githubusercontent.com/erlang/otp/OTP-29.0/erts/emulator/beam/$file" -o "$cache/otp/$file"
   case "$file" in
     erl_nif.h) checksum=6cb96c37d306a173ef71946e823829fc21e47cb4a19288b221129eac2f13b689 ;;
     erl_drv_nif.h) checksum=e9d4280779e8fd4ac463144f310b4da2346dd3a18e73d445bf1f88ae3c1f1312 ;;
     erl_nif_api_funcs.h) checksum=cf34ada521aeb0ee00c9936320cd694f9816edbab960500453051cea443dda11 ;;
   esac
-  elixir --erl '+S 1:1' -e '[file, expected] = System.argv(); actual = :crypto.hash(:sha256, File.read!(file)) |> Base.encode16(case: :lower); if actual != expected, do: raise("OTP header checksum mismatch")' "$cache/otp/$file" "$checksum"
+  header="$cache/otp/$file"
+  for attempt in 1 2 3; do
+    if [ ! -f "$header" ]; then
+      curl -fLsS --retry 2 --connect-timeout 15 --max-time 120 \
+        "https://raw.githubusercontent.com/erlang/otp/OTP-29.0/erts/emulator/beam/$file" -o "$header"
+    fi
+    actual=$(elixir --erl '+S 1:1' -e 'IO.write(Base.encode16(:crypto.hash(:sha256, File.read!(hd(System.argv()))), case: :lower))' "$header")
+    [ "$actual" != "$checksum" ] || break
+    printf 'Checksum mismatch for %s\nExpected %s\nReceived %s\n' "$file" "$checksum" "$actual" >&2
+    rm -- "$header"
+    [ "$attempt" != 3 ] || exit 1
+  done
 done
 include=$(erl +S 1:1 -noshell -eval 'io:format("~s/usr/include", [code:root_dir()]), halt().')
 cp "$include/erl_int_sizes_config.h" "$cache/otp/"
@@ -134,6 +144,7 @@ else
   done
 fi
 archive="$artifacts/clingo-$clingo_version-$target.tar.gz"
-tar -czf "$archive" -C "$cache/stage" clingo
+# Let the shell open the archive so tar never sees a Windows drive letter.
+tar -czf - -C "$cache/stage" clingo > "$archive"
 elixir --erl '+S 1:1' -e '[file] = System.argv(); hash = :crypto.hash(:sha256, File.read!(file)) |> Base.encode16(case: :lower); File.write!(file <> ".sha256", hash <> "\n")' "$archive"
 elixir --erl '+S 1:1' -e 'Mix.start(); Code.require_file("mix.exs"); IO.puts(Mix.Tasks.Compile.ClingoElixir.source_fingerprint())' > "$archive.source"

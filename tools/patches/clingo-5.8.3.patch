@@ -438,3 +438,27 @@
  		assert(!shared_->synchronize());
  		// wake up all blocked threads
  		shared_->notifyWaitingThreads();
+diff --git a/libclingo/src/clingocontrol.cc b/libclingo/src/clingocontrol.cc
+index cb80dda..e853dac 100644
+--- a/libclingo/src/clingocontrol.cc
++++ b/libclingo/src/clingocontrol.cc
+@@ -175,9 +175,7 @@ ClingoControl::ClingoControl(Scripts &scripts, bool clingoMode, Clasp::ClaspFaca
+                              Clasp::Cli::ClaspCliConfig &claspConfig, PostGroundFunc pgf, PreSolveFunc psf,
+                              Logger::Printer printer, unsigned messageLimit)
+     : scripts_(scripts), clasp_(clasp), claspConfig_(claspConfig), pgf_(std::move(pgf)), psf_(std::move(psf)),
+-      logger_(std::move(printer), messageLimit), clingoMode_(clingoMode) {
+-    clasp->ctx.output.theory = &theory_;
+-}
++      logger_(std::move(printer), messageLimit), clingoMode_(clingoMode) {}
+
+ void ClingoControl::parse() {
+     if (!parser_->empty()) {
+@@ -199,6 +197,8 @@ void ClingoControl::parse() {
+
+ void ClingoControl::parse(const StringVec &files, const ClingoOptions &opts, Clasp::Asp::LogicProgram *claspOut,
+                           bool addStdIn) {
++    // ClingoLib owns the facade, which is initialized after its ClingoControl base.
++    clasp_->ctx.output.theory = &theory_;
+     using namespace Gringo;
+     logger_.enable(Warnings::OperationUndefined, !opts.wNoOperationUndefined);
+     logger_.enable(Warnings::AtomUndefined, !opts.wNoAtomUndef);
