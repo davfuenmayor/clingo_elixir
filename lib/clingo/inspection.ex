@@ -31,8 +31,9 @@ defmodule Clingo.Inspection do
     Clingo.scoped(control.session, fn ->
       s = control.session
       atoms = value(A.control_theory_atoms(s, control.handle))
+      size = value(A.theory_atoms_size(s, atoms))
 
-      for id <- indices(value(A.theory_atoms_size(s, atoms))) do
+      for id <- 0..(size - 1)//1 do
         term = value(A.theory_atoms_atom_term(s, atoms, id))
 
         guard =
@@ -61,7 +62,4 @@ defmodule Clingo.Inspection do
       end
     end)
   end
-
-  defp indices(0), do: []
-  defp indices(n), do: 0..(n - 1)
 end

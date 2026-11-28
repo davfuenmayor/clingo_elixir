@@ -11,7 +11,7 @@ defmodule Clingo.Native do
       {:error, {reason, message}} = error ->
         IO.warn(
           "clingo_elixir could not load #{path}: #{reason}: #{message}. " <>
-            "Requires a matching 64-bit bundle, Elixir 1.20/OTP 29, clingo 5.8.2. " <>
+            "Requires a matching 64-bit bundle, Elixir 1.20/OTP 29, clingo 5.8.3. " <>
             "Rebuild the package for this runtime and restart the VM; see README.md."
         )
 
@@ -22,11 +22,8 @@ defmodule Clingo.Native do
     end
   end
 
-  def open(_dispatcher), do: :erlang.nif_error(:not_loaded)
   def open(_dispatcher, _limit), do: :erlang.nif_error(:not_loaded)
-  def run(_session, _operation, _args), do: :erlang.nif_error(:not_loaded)
   def run(_session, _operation, _args, _scope), do: :erlang.nif_error(:not_loaded)
-  def nested(_session, _request, _operation, _args), do: :erlang.nif_error(:not_loaded)
   def nested(_session, _request, _operation, _args, _scope), do: :erlang.nif_error(:not_loaded)
   def reply(_request, _value), do: :erlang.nif_error(:not_loaded)
   def abort(_session), do: :erlang.nif_error(:not_loaded)

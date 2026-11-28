@@ -40,7 +40,7 @@ aspif = Clingo.Ground.to_string!("a.")
 %{models: [%{shown: ["a"]}]} = Clingo.solve!(aspif)
 %{status: :satisfiable} = Clingo.Dimacs.solve!("p cnf 1 1\\n1 0")
 %{output: output, exit_code: 0} = Clingo.CLI.run!(["--version"])
-true = String.contains?(output, "5.8.2")
+true = String.contains?(output, "5.8.3")
 IO.puts("PACKAGE_RUNTIME_PASS")
 '''
 
@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory(prefix='clingo-package-') as directory:
         (tools / name).symlink_to(shutil.which(name))
     run([shutil.which('mix'), 'compile'], cwd=source, env=dict(env, PATH=str(tools)))
     assert not (source / '_source').exists(), 'Installation fetched upstream source'
-    assert (source / 'priv/upstream.patch').read_bytes() == (source / 'tools/patches/clingo-5.8.2.patch').read_bytes()
+    assert (source / 'priv/upstream.patch').read_bytes() == (source / 'tools/patches/clingo-5.8.3.patch').read_bytes()
     runtime = work / 'runtime'
     runtime.mkdir()
     app = runtime / 'apps/clingo_elixir'

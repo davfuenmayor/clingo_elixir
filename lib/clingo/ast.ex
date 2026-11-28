@@ -60,14 +60,9 @@ defmodule Clingo.AST do
               s,
               text,
               fn handle, _ ->
+                ast = wrap(s, handle)
                 :ok = A.ast_acquire(s, handle)
-
-                send(
-                  parent,
-                  {token,
-                   %__MODULE__{session: s, handle: handle, type: value(A.ast_get_type(s, handle))}}
-                )
-
+                send(parent, {token, ast})
                 true
               end,
               nil,
@@ -117,8 +112,9 @@ defmodule Clingo.AST do
           if n == 6, do: :ast_attribute_size_string_array, else: :ast_attribute_size_ast_array
 
         get_op = if n == 6, do: :ast_attribute_get_string_at, else: :ast_attribute_get_ast_at
+        size = value(apply(A, size_op, args))
 
-        for i <- indices(value(apply(A, size_op, args))) do
+        for i <- 0..(size - 1)//1 do
           result = value(apply(A, get_op, args ++ [i]))
           if n == 6, do: result, else: wrap(ast.session, result)
         end
@@ -216,7 +212,4 @@ defmodule Clingo.AST do
       0 -> Enum.reverse(acc)
     end
   end
-
-  defp indices(0), do: []
-  defp indices(n), do: 0..(n - 1)
 end

@@ -31,11 +31,15 @@ defmodule Clingo.Statistics do
         value(A.statistics_value_get(v.session, v.handle, key))
 
       2 ->
-        for i <- indices(value(A.statistics_array_size(v.session, v.handle, key))),
+        size = value(A.statistics_array_size(v.session, v.handle, key))
+
+        for i <- 0..(size - 1)//1,
             do: read(v, value(A.statistics_array_at(v.session, v.handle, key, i)))
 
       3 ->
-        Map.new(indices(value(A.statistics_map_size(v.session, v.handle, key))), fn i ->
+        size = value(A.statistics_map_size(v.session, v.handle, key))
+
+        Map.new(0..(size - 1)//1, fn i ->
           name = value(A.statistics_map_subkey_name(v.session, v.handle, key, i))
           {name, read(v, value(A.statistics_map_at(v.session, v.handle, key, name)))}
         end)
@@ -115,6 +119,4 @@ defmodule Clingo.Statistics do
   defp type(n) when is_number(n), do: 1
   defp type(list) when is_list(list), do: 2
   defp type(map) when is_map(map), do: 3
-  defp indices(0), do: []
-  defp indices(n), do: 0..(n - 1)
 end

@@ -40,12 +40,7 @@ defmodule Clingo.Control do
   def close(%__MODULE__{owned: false}),
     do: raise(ArgumentError, "cannot close a borrowed callback control")
 
-  def close(%__MODULE__{session: s}) do
-    # Interrupt solving before queuing teardown behind its active job. Keep the
-    # literal session API's existing close semantics and callback restrictions.
-    if is_nil(Process.get({Clingo, :request})), do: Clingo.Native.abort(s.native)
-    Clingo.close(s)
-  end
+  def close(%__MODULE__{session: s}), do: Clingo.close(s, true)
 
   def add!(c, text), do: add!(c, "base", [], text)
 
@@ -135,22 +130,21 @@ defmodule Clingo.Control do
   def solve!(c, opts \\ []) do
     Clingo.Options.solve(opts)
 
-    with_solve!(c, Clingo.Options.cursor_options(opts), fn handle ->
+    with_cursor(c, opts, fn handle ->
       models = collect(handle, opts, [])
       %{Clingo.SolveHandle.result!(handle) | models: models}
     end)
   end
 
   def with_solve!(c, opts \\ [], fun) do
-    handle = open_solve(c, opts)
-
-    Clingo.Scope.run(fn -> fun.(handle) end, fn -> Clingo.SolveHandle.close(handle) end)
+    Clingo.Options.cursor(opts)
+    with_cursor(c, opts, fun)
   end
 
   def models(c, opts \\ []) do
     Clingo.Options.cursor(opts)
 
-    Clingo.SolveHandle.stream(fn -> open_solve(c, opts) end)
+    Clingo.SolveHandle.stream(fn -> open_cursor(c, opts) end)
   end
 
   @doc false
@@ -163,7 +157,15 @@ defmodule Clingo.Control do
   @doc false
   def open_solve(c, opts) do
     Clingo.Options.cursor(opts)
+    open_cursor(c, opts)
+  end
 
+  defp with_cursor(c, opts, fun) do
+    handle = open_cursor(c, opts)
+    Clingo.Scope.run(fn -> fun.(handle) end, fn -> Clingo.SolveHandle.close(handle) end)
+  end
+
+  defp open_cursor(c, opts) do
     lease =
       case dispatch(c, {:lease, c.handle}) do
         {:ok, ref} -> ref
@@ -173,24 +175,18 @@ defmodule Clingo.Control do
     Clingo.Scope.on_error(
       fn ->
         Clingo.scoped(c.session, fn ->
-          if models = opts[:models],
-            do: Clingo.Configuration.put!(c, ["solve", "models"], model_limit(models))
-
           assumptions =
             Enum.map(Keyword.get(opts, :assumptions, []), fn
               n when is_integer(n) ->
                 n
 
               {symbol, sign} when is_boolean(sign) ->
-                Clingo.values(c.session, :values_assumption, [
-                  c.handle,
-                  Symbol.encode(c.session, symbol),
-                  sign
-                ])
+                {Symbol.encode(c.session, symbol), sign}
             end)
 
-          assumptions = Enum.reject(assumptions, &is_nil/1)
           mode = if Keyword.get(opts, :async, false), do: 3, else: 2
+          models = opts[:models]
+          snapshot_options = Clingo.Model.snapshot_options(opts)
 
           %Clingo.SolveHandle{
             control: c,
@@ -200,9 +196,10 @@ defmodule Clingo.Control do
                 c.handle,
                 assumptions,
                 mode,
-                Clingo.Callbacks.solve(c.session, opts)
+                Clingo.Callbacks.solve(c.session, Clingo.Options.solve_hooks(opts)),
+                models && model_limit(models)
               ]),
-            options: opts
+            snapshot_options: snapshot_options
           }
         end)
       end,
@@ -234,34 +231,34 @@ defmodule Clingo.Control do
 
   def register_propagator!(c, hooks, opts \\ []) do
     Clingo.Options.propagator(opts)
-    idle!(c)
 
-    true =
-      A.control_register_propagator(
-        c.session,
-        c.handle,
-        Clingo.Extensions.adapt(c.session, "clingo_propagator_t", hooks),
-        nil,
-        Keyword.get(opts, :sequential, false)
+    Clingo.scoped(c.session, fn ->
+      ok(
+        A.control_register_propagator(
+          c.session,
+          c.handle,
+          Clingo.Extensions.adapt(c.session, "clingo_propagator_t", hooks),
+          nil,
+          Keyword.get(opts, :sequential, false)
+        )
       )
-
-    :ok
+    end)
   end
 
   def register_observer!(c, hooks, opts \\ []) do
     Clingo.Options.observer(opts)
-    idle!(c)
 
-    true =
-      A.control_register_observer(
-        c.session,
-        c.handle,
-        Clingo.Extensions.adapt(c.session, "clingo_ground_program_observer_t", hooks),
-        Keyword.get(opts, :replace, false),
-        nil
+    Clingo.scoped(c.session, fn ->
+      ok(
+        A.control_register_observer(
+          c.session,
+          c.handle,
+          Clingo.Extensions.adapt(c.session, "clingo_ground_program_observer_t", hooks),
+          Keyword.get(opts, :replace, false),
+          nil
+        )
       )
-
-    :ok
+    end)
   end
 
   def get_const!(c, name),
@@ -269,14 +266,6 @@ defmodule Clingo.Control do
       Clingo.scoped(c.session, fn ->
         Symbol.decode(c.session, value(A.control_get_const(c.session, c.handle, name)))
       end)
-
-  @doc false
-  def idle!(c) do
-    case dispatch(c, {:idle, c.handle}) do
-      :ok -> :ok
-      {:error, reason} -> raise ArgumentError, "clingo: #{reason}"
-    end
-  end
 
   defp dispatch(c, message) do
     case Clingo.Dispatch.call(c.session.dispatcher, message) do

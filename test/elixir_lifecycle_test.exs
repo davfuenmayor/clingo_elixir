@@ -1,6 +1,6 @@
 defmodule Clingo.ElixirLifecycleTest do
   use ExUnit.Case, async: true
-  alias Clingo.{AST, Control, SolveHandle, Symbol}
+  alias Clingo.{AST, Backend, Configuration, Control, SolveHandle, Symbol}
 
   test "closed controls reject operations consistently and close is idempotent" do
     c = Control.new!()
@@ -9,6 +9,97 @@ defmodule Clingo.ElixirLifecycleTest do
     assert_raise ArgumentError, ~r/closed/, fn -> Control.solve!(c) end
     assert_raise ArgumentError, ~r/closed/, fn -> Control.add!(c, "a.") end
     assert_raise ArgumentError, ~r/closed/, fn -> Control.register_observer!(c, %{}) end
+  end
+
+  test "configuration and backend mutation cannot overlap an open solve" do
+    Clingo.with_control([models: :all], fn c ->
+      Control.add!(c, "{a;b}.")
+      Control.ground!(c)
+
+      Control.with_solve!(c, fn _ ->
+        assert_raise ArgumentError, ~r/solve_active/, fn ->
+          Configuration.put!(c, ["solve", "models"], "1")
+        end
+
+        assert_raise ArgumentError, ~r/solve_active/, fn ->
+          Backend.with_backend(c, fn _ -> flunk("backend opened during solve") end)
+        end
+      end)
+
+      Backend.with_backend(c, fn backend ->
+        assert_raise ArgumentError, ~r/backend_active/, fn -> Control.solve!(c) end
+        atom = Backend.add_atom!(backend, "forced")
+        Backend.rule!(backend, [atom])
+      end)
+
+      assert [%{shown: shown}] = Control.solve!(c, models: 1).models
+      assert "forced" in shown
+
+      assert_raise RuntimeError, "stop", fn ->
+        Control.with_solve!(c, [models: 2], fn _ -> raise "stop" end)
+      end
+
+      assert length(Control.solve!(c).models) == 4
+    end)
+  end
+
+  test "closing a control is admitted when the operation queue is full" do
+    Clingo.with_control([session: [max_queue: 0]], fn c ->
+      parent = self()
+      Control.add!(c, "p(@pause()).")
+
+      grounding =
+        Task.async(fn ->
+          try do
+            Control.ground!(c, [{"base", []}],
+              context: %{
+                "pause" => fn [] ->
+                  send(parent, {:grounding, self()})
+                  receive do: (:release -> Symbol.number(1))
+                end
+              }
+            )
+          rescue
+            ArgumentError -> :closed
+          end
+        end)
+
+      assert_receive {:grounding, worker}, 2_000
+      dispatcher = Process.monitor(c.session.dispatcher)
+      closer = Task.async(fn -> Control.close(c) end)
+
+      try do
+        assert Task.yield(closer, 50) == nil
+      after
+        send(worker, :release)
+      end
+
+      assert Task.await(closer) == :ok
+      assert Task.await(grounding) in [:ok, :closed]
+      assert_receive {:DOWN, ^dispatcher, :process, _, :normal}
+    end)
+  end
+
+  test "a control is reusable after the owner of a backend scope dies" do
+    Clingo.with_control(fn c ->
+      Control.add!(c, "base.")
+      Control.ground!(c)
+      parent = self()
+
+      {owner, monitor} =
+        spawn_monitor(fn ->
+          Backend.with_backend(c, fn backend ->
+            Backend.rule!(backend, [Backend.add_atom!(backend, "added")])
+            send(parent, :backend_open)
+            receive do: (:never -> :ok)
+          end)
+        end)
+
+      assert_receive :backend_open, 2_000
+      Process.exit(owner, :kill)
+      assert_receive {:DOWN, ^monitor, :process, ^owner, :killed}
+      assert [%{shown: ["added", "base"]}] = Control.solve!(c).models
+    end)
   end
 
   test "missing symbolic assumptions remain false across repeated cleanup" do
@@ -230,7 +321,7 @@ defmodule Clingo.ElixirLifecycleTest do
 
   defp await_result_wait(c, n) do
     case :sys.get_state(c.session.dispatcher).command do
-      {:run, [:values_result, _]} ->
+      {:run, [:values_result, _, _]} ->
         :ok
 
       _ ->

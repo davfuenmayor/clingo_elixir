@@ -3,8 +3,8 @@ defmodule Clingo.Options do
 
   @constructor [:arguments, :models, :logger, :session]
   @snapshot [:show, :symbols]
-  @cursor @snapshot ++
-            [:models, :assumptions, :async, :on_finish, :on_unsat, :on_statistics, :on_model_view]
+  @solve_hooks [:on_finish, :on_unsat, :on_statistics, :on_model_view]
+  @cursor @snapshot ++ @solve_hooks ++ [:models, :assumptions, :async]
   @solve @cursor ++ [:collect, :on_model]
   @ground [:context]
   @session [:max_arena, :max_queue, :max_callbacks]
@@ -24,6 +24,7 @@ defmodule Clingo.Options do
   def constructor_options(opts), do: Keyword.take(opts, @constructor)
   def cursor_options(opts), do: Keyword.take(opts, @cursor)
   def solve_options(opts), do: Keyword.take(opts, @solve)
+  def solve_hooks(opts), do: Keyword.take(opts, @solve_hooks)
 
   def program(opts, mode) when mode in [:solve, :models],
     do: validate!(opts, @constructor ++ @ground ++ [:files] ++ allowed(mode))

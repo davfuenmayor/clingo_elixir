@@ -8,7 +8,7 @@ defmodule Clingo.Result do
   defstruct status: :unknown, exhausted: false, interrupted: false, native_flags: 0, models: []
 
   @doc false
-  def from_native(flags, models \\ []) do
+  def from_native(flags) do
     %__MODULE__{
       status:
         cond do
@@ -18,8 +18,7 @@ defmodule Clingo.Result do
         end,
       exhausted: (flags &&& 4) != 0,
       interrupted: (flags &&& 8) != 0,
-      native_flags: flags,
-      models: models
+      native_flags: flags
     }
   end
 end

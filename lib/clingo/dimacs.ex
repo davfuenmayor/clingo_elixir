@@ -25,37 +25,30 @@ defmodule Clingo.Dimacs do
     lines = String.split(text, "\n", trim: true) |> Enum.map(&String.trim/1)
     lines = Enum.reject(lines, &(&1 == "" or String.starts_with?(&1, "c")))
 
-    case lines do
-      [header | body] ->
-        case String.split(header) do
-          ["p", "cnf", variables, count] ->
-            variables = natural!(variables)
-            count = natural!(count)
-            tokens = body |> Enum.flat_map(&String.split/1) |> Enum.map(&integer!/1)
+    with [header | body] <- lines,
+         ["p", "cnf", variables, count] <- String.split(header) do
+      variables = natural!(variables)
+      count = natural!(count)
+      tokens = body |> Enum.flat_map(&String.split/1) |> Enum.map(&integer!/1)
 
-            {clauses, tail} =
-              Enum.reduce(tokens, {[], []}, fn
-                0, {clauses, current} ->
-                  {[Enum.reverse(current) | clauses], []}
+      {clauses, tail} =
+        Enum.reduce(tokens, {[], []}, fn
+          0, {clauses, current} ->
+            {[Enum.reverse(current) | clauses], []}
 
-                n, {clauses, current} ->
-                  if abs(n) > variables,
-                    do: raise(ArgumentError, "DIMACS variable exceeds header")
+          n, {clauses, current} ->
+            if abs(n) > variables,
+              do: raise(ArgumentError, "DIMACS variable exceeds header")
 
-                  {clauses, [n | current]}
-              end)
+            {clauses, [n | current]}
+        end)
 
-            unless tail == [] and length(clauses) == count,
-              do: raise(ArgumentError, "DIMACS clause count or terminator mismatch")
+      unless tail == [] and length(clauses) == count,
+        do: raise(ArgumentError, "DIMACS clause count or terminator mismatch")
 
-            {variables, Enum.reverse(clauses)}
-
-          _ ->
-            raise ArgumentError, "expected DIMACS p cnf header"
-        end
-
-      [] ->
-        raise ArgumentError, "expected DIMACS p cnf header"
+      {variables, Enum.reverse(clauses)}
+    else
+      _ -> raise ArgumentError, "expected DIMACS p cnf header"
     end
   end
 

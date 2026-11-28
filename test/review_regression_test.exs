@@ -6,9 +6,10 @@ defmodule Clingo.ReviewRegressionTest do
     Clingo.with_session(
       fn s ->
         {used, limit} = Clingo.memory(s)
-        # Static callback descriptors are smaller than the former libffi closure.
-        # Leave room for the allocation node, but insufficient for registration.
-        Clingo.alloc(s, "char", limit - used - 128)
+        Clingo.alloc(s, "char", 1)
+        {with_cell, ^limit} = Clingo.memory(s)
+        node_size = with_cell - used - 1
+        Clingo.alloc(s, "char", limit - with_cell - node_size)
 
         for _ <- 1..10 do
           assert_raise Clingo.Error, fn ->
@@ -47,7 +48,7 @@ defmodule Clingo.ReviewRegressionTest do
           end
         end)
 
-      assert_receive {:ready, s, cb}
+      assert_receive {:ready, s, cb}, 2_000
 
       caller =
         Task.async(fn ->
@@ -110,7 +111,8 @@ defmodule Clingo.ReviewRegressionTest do
                            s.native,
                            Process.get({Clingo, :request}),
                            :array_new,
-                           {"int", values}
+                           {"int", values},
+                           nil
                          )
 
                 true

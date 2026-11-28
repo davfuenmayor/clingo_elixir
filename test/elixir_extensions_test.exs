@@ -244,13 +244,15 @@ defmodule Clingo.ElixirExtensionsTest do
 
   test "asynchronous scoped handles wait, return copied models and cancel" do
     Clingo.with_control(fn c ->
-      Control.add!(c, "{a;b}.")
+      Control.add!(c, "{a;b}. hidden. #show a/0.")
       Control.ground!(c)
 
-      Control.with_solve!(c, [async: true], fn h ->
+      Control.with_solve!(c, [async: true, show: :clingo_show_type_atoms, symbols: true], fn h ->
         Clingo.SolveHandle.resume!(h)
         assert Clingo.SolveHandle.wait!(h, -1)
-        assert %Clingo.Model{} = Clingo.SolveHandle.model!(h)
+        assert %Clingo.Model{shown: atoms, symbols: symbols} = Clingo.SolveHandle.model!(h)
+        assert "hidden" in atoms
+        assert Enum.sort(Enum.map(symbols, &to_string/1)) == atoms
         task = Task.async(fn -> Clingo.SolveHandle.cancel!(h) end)
         assert :ok = Task.await(task)
         assert %Clingo.Result{} = Clingo.SolveHandle.result!(h)
@@ -288,7 +290,7 @@ defmodule Clingo.ElixirExtensionsTest do
     end)
 
     assert %{exit_code: 0, output: output} = Clingo.CLI.run!(["--version"])
-    assert output =~ "5.8.2"
+    assert output =~ "5.8.3"
   end
 
   test "Elixir application and global script hooks run in an isolated VM" do

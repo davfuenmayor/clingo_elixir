@@ -1,4 +1,4 @@
-# clingo 5.8.2: ClingoLib's base constructor accesses clasp_ before construction.
+# clingo 5.8.3: ClingoLib's base constructor accesses clasp_ before construction.
 # Keep every other UBSan check enabled, including vptr checks elsewhere in upstream.
 vptr:clingocontrol.cc
 # C API opaque backend/configuration handles use casts to derived marker types.

@@ -4,7 +4,7 @@ defmodule Clingo.PublicAPITest do
 
   test "solve a program using strings, maps, lists and opaque handles" do
     Clingo.with_session(fn s ->
-      assert Clingo.version() == {5, 8, 2}
+      assert Clingo.version() == {5, 8, 3}
       assert {true, control} = A.control_new(s)
       assert true = A.control_add(s, control, "base", [], "a. b :- a.")
       assert true = A.control_ground(s, control, [%{name: "base", params: []}])

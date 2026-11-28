@@ -1,6 +1,6 @@
 # Internal C operation inventory
 
-Source: vendored `c_src/clingo.h`, clingo v5.8.2. Generated with clang.
+Source: vendored `c_src/clingo.h`, clingo v5.8.3. Generated with clang.
 
 Ordinary functions use generated typed C thunks; AST constructors and callback adapters use generated typed C calls.
 The supported capability scope is `tools/api_scope.json`; these generated functions are private implementation details.

@@ -79,27 +79,19 @@ defmodule Clingo do
         :ok = GenServer.call(pid, {:attach, native})
         %__MODULE__{native: native, dispatcher: pid}
       end,
-      fn -> Clingo.Dispatch.stop(pid) end
+      fn -> GenServer.stop(pid) end
     )
   end
 
   @doc false
-  def close(session) do
+  def close(session, interrupt? \\ false) do
     if Process.get({__MODULE__, :request}),
       do: raise(ArgumentError, "cannot close a session from a native callback")
 
-    if Process.alive?(session.dispatcher) do
-      case Clingo.Dispatch.call(session.dispatcher, {:native, :close, []}, :infinity) do
-        {:error, :closed} -> unwrap(Clingo.Native.close(session.native))
-        result -> unwrap(result)
-      end
-
-      Clingo.Dispatch.stop(session.dispatcher)
-    else
-      unwrap(Clingo.Native.close(session.native))
+    case Clingo.Dispatch.call(session.dispatcher, {:close, interrupt?}, :infinity) do
+      {:error, :closed} -> unwrap(Clingo.Native.close(session.native))
+      result -> unwrap(result)
     end
-
-    :ok
   end
 
   @doc false
@@ -248,7 +240,7 @@ defmodule Clingo do
 
   @doc false
   def scoped(session, fun) do
-    scope = run(session, :scope_open, {})
+    scope = run(session, :scope_open, {self()})
     key = {__MODULE__, :scope, session.native}
     previous = Process.put(key, scope)
 
@@ -259,27 +251,19 @@ defmodule Clingo do
   end
 
   defp run(session, operation, args) do
-    context =
-      case Process.get({__MODULE__, :scope, session.native}) do
-        nil -> []
-        scope -> [scope]
-      end
+    scope = Process.get({__MODULE__, :scope, session.native})
 
     result =
       case Process.get({__MODULE__, :request}) do
         nil ->
           Clingo.Dispatch.call(
             session.dispatcher,
-            {:native, :run, [operation, args] ++ context},
+            {:native, :run, [operation, args, scope]},
             :infinity
           )
 
         request ->
-          case apply(
-                 Clingo.Native,
-                 :nested,
-                 [session.native, request, operation, args] ++ context
-               ) do
+          case Clingo.Native.nested(session.native, request, operation, args, scope) do
             {:pending, ref} ->
               receive do
                 {:clingo_reply, ^ref, value} -> value

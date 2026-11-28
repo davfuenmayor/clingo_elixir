@@ -6,7 +6,7 @@ defmodule ClingoElixir.MixProject do
       app: :clingo_elixir,
       version: "0.1.0",
       elixir: "~> 1.20.0",
-      description: "Scoped Elixir interface and C NIF for clingo 5.8.2",
+      description: "Scoped Elixir interface and C NIF for clingo 5.8.3",
       package: [
         licenses: ["MIT"],
         build_tools: ["mix"],
@@ -18,6 +18,7 @@ defmodule ClingoElixir.MixProject do
           "c_src",
           "tools/bootstrap.sh",
           "tools/build-runtime.sh",
+          "tools/prepare-source.sh",
           "native",
           "MULTIPLATFORM.md",
           "tools/patches",
@@ -44,7 +45,7 @@ defmodule Mix.Tasks.Compile.ClingoElixir do
   def run(_) do
     if prefix = System.get_env("CLINGO_PREFIX") do
       unless File.read(Path.join(prefix, "share/clingo_elixir/upstream.patch")) ==
-               {:ok, File.read!("tools/patches/clingo-5.8.2.patch")},
+               {:ok, File.read!("tools/patches/clingo-5.8.3.patch")},
              do: Mix.raise("CLINGO_PREFIX requires the pinned fixes; see MULTIPLATFORM.md")
 
       {output, status} = System.cmd("make", ["--no-print-directory"], stderr_to_stdout: true)
@@ -78,10 +79,13 @@ defmodule Mix.Tasks.Compile.ClingoElixir do
         else: to_string(:erlang.system_info(:system_architecture))
 
     target = target(os, arch)
-    archive = System.get_env("CLINGO_ELIXIR_BUNDLE") || "native/clingo-5.8.2-#{target}.tar.gz"
+    archive = System.get_env("CLINGO_ELIXIR_BUNDLE") || "native/clingo-5.8.3-#{target}.tar.gz"
 
     unless File.regular?(archive),
-      do: Mix.raise("Missing #{target} clingo bundle. See MULTIPLATFORM.md")
+      do:
+        Mix.raise(
+          "Missing #{target} clingo 5.8.3 bundle. See MULTIPLATFORM.md for a source build or bundle override."
+        )
 
     {:ok, _} = Application.ensure_all_started(:crypto)
     expected = File.read!(archive <> ".sha256") |> String.trim()
@@ -97,12 +101,14 @@ defmodule Mix.Tasks.Compile.ClingoElixir do
         _ -> "libclingo.so.4"
       end
 
+    files = ["clingo_elixir.#{extension}", executable, library]
+    complete? = fn home -> Enum.all?(files, &File.regular?(Path.join(home, &1))) end
+    header = File.read!("c_src/clingo.h")
+    matches_header? = fn home -> File.read(Path.join(home, "clingo.h")) == {:ok, header} end
+
     installed? = fn ->
-      File.read("priv/.bundle") == {:ok, expected} and
-        Enum.all?(
-          ["clingo_elixir.#{extension}", executable, library],
-          &File.regular?(Path.join("priv", &1))
-        )
+      File.read("priv/.bundle") == {:ok, expected} and complete?.("priv") and
+        matches_header?.("priv")
     end
 
     unless installed?.() do
@@ -122,6 +128,11 @@ defmodule Mix.Tasks.Compile.ClingoElixir do
 
         unless File.read(Path.join(home, "target")) == {:ok, target <> "\n"},
           do: Mix.raise("clingo bundle does not match #{target}")
+
+        unless complete?.(home), do: Mix.raise("clingo bundle is missing native files")
+
+        unless matches_header?.(home),
+          do: Mix.raise("clingo bundle does not match the pinned clingo header")
 
         File.write!(Path.join(home, ".bundle"), expected)
 

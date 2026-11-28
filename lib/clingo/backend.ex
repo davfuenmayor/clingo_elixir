@@ -5,7 +5,6 @@ defmodule Clingo.Backend do
   defstruct [:session, :handle]
 
   def with_backend(control, fun) do
-    :ok = Clingo.Control.idle!(control)
     s = control.session
 
     Clingo.scoped(s, fn ->

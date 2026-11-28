@@ -11,7 +11,7 @@ defmodule Clingo.Symbol do
   defstruct [:type, :value, :name, arguments: [], positive: true]
 
   def parse!(text) when is_binary(text),
-    do: session(fn s -> decode(s, Clingo.values(s, :values_symbol_parse, [text])) end)
+    do: session(fn s -> decode(s, encode(s, text)) end)
 
   def number(value) when is_integer(value) and value >= -2_147_483_648 and value <= 2_147_483_647,
     do: %__MODULE__{type: :number, value: value}
@@ -27,16 +27,8 @@ defmodule Clingo.Symbol do
 
   def function(name, arguments \\ [], positive \\ true)
       when is_binary(name) and is_list(arguments) and is_boolean(positive) do
-    session(fn s ->
-      decode(
-        s,
-        Clingo.values(s, :values_symbol_function, [
-          name,
-          Enum.map(arguments, &encode(s, &1)),
-          positive
-        ])
-      )
-    end)
+    symbol = %__MODULE__{type: :function, name: name, arguments: arguments, positive: positive}
+    session(fn s -> decode(s, encode(s, symbol)) end)
   end
 
   def infimum, do: %__MODULE__{type: :infimum}

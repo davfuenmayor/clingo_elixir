@@ -182,17 +182,21 @@ typedef struct Scope {
     _Atomic int active, handles, retained;
     int managed, marked;
     Session *session;
+    ErlNifPid owner;
     ErlNifEnv *notifications;
     struct Scope *parent, *next;
 } Scope;
 static void cleanup_cursor_scope(Session *, Scope *);
-static int control_has_cursor(Session *, Node *);
+enum { CONTROL_IDLE, CONTROL_SOLVING, CONTROL_BACKEND, CONTROL_BACKEND_TRANSITION };
 struct Node {
     void *data;
     int type;
     size_t count, bytes;
     int allocated;
     clingo_literal_t false_literal;
+    _Atomic int control_phase;
+    _Atomic(clingo_backend_t *) backend;
+    _Atomic(Scope *) backend_scope;
     _Atomic int readonly;
     _Atomic unsigned qualifiers;
     _Atomic int refs, valid, users, pointers;
@@ -684,9 +688,13 @@ static void sweep(Session *s) {
             scope->notifications = NULL;
         }
     }
-    for (Node *n = s->memory; n; n = n->next)
+    for (Node *n = s->memory; n; n = n->next) {
         if (n->scope)
             n->scope->marked = 1;
+        Scope *backend_scope = n->backend_scope;
+        if (backend_scope)
+            backend_scope->marked = 1;
+    }
     for (Scope *scope = s->scopes; scope; scope = scope->next)
         if (scope->marked)
             for (Scope *parent = scope->parent; parent; parent = parent->parent)
@@ -710,6 +718,49 @@ static void retire_scope(Session *s, Scope *scope) {
 }
 static int native_object(int t) {
     return types[resolve(t)].object;
+}
+static Node *control_parent(Node *n) {
+    for (; n; n = n->parent)
+        if (native_object(n->type) == 1)
+            return n->identity;
+    return NULL;
+}
+static void clear_backend(Node *control) {
+    control->backend = NULL;
+    control->backend_scope = NULL;
+    atomic_store(&control->control_phase, CONTROL_IDLE);
+}
+static const char *control_guard(ErlNifEnv *e, Session *s, Node *control, const char *operation) {
+    if (!control || !strcmp(operation, "clingo_control_interrupt"))
+        return NULL;
+    int phase = atomic_load(&control->control_phase);
+    if (phase == CONTROL_SOLVING)
+        return "solve_active";
+    clingo_backend_t *abandoned = NULL;
+    if (phase == CONTROL_BACKEND) {
+        pthread_mutex_lock(&s->nodes);
+        Scope *region = control->backend_scope;
+        if (region && (!atomic_load(&region->active) ||
+                       (region->managed && !enif_is_process_alive(e, &region->owner))) &&
+            atomic_compare_exchange_strong(&control->control_phase, &phase,
+                                           CONTROL_BACKEND_TRANSITION))
+            abandoned = control->backend;
+        pthread_mutex_unlock(&s->nodes);
+    }
+    if (abandoned) {
+        bool ended = clingo_backend_end(abandoned);
+        clear_backend(control);
+        if (!ended)
+            return "backend_cleanup_failed";
+        phase = CONTROL_IDLE;
+    }
+    bool backend_call = !strncmp(operation, "clingo_backend_", 15) &&
+                        strcmp(operation, "clingo_backend_begin");
+    if (phase == CONTROL_BACKEND_TRANSITION || (phase == CONTROL_BACKEND && !backend_call))
+        return "backend_active";
+    if (phase == CONTROL_IDLE && backend_call)
+        return "backend_closed";
+    return NULL;
 }
 static void drain(Node *n) {
     n->valid = 0;
@@ -1342,6 +1393,10 @@ static ERL_NIF_TERM invoke(ErlNifEnv *e, Session *s, Function *fn, ERL_NIF_TERM 
             }
         }
     }
+    Node *control = control_parent(first_node);
+    const char *blocked = control_guard(e, s, control, fn->name);
+    if (blocked)
+        return failure(e, atom(e, blocked));
     if (parent && (fn->flags & (F_FREE_CONTROL | F_RELEASE_AST | F_CLOSE_HANDLE)) && !parent->refs)
         return failure(e, a_badarg);
     if (parent && (fn->flags & F_FREE_CONTROL)) {
@@ -1404,11 +1459,8 @@ static ERL_NIF_TERM invoke(ErlNifEnv *e, Session *s, Function *fn, ERL_NIF_TERM 
         if (at != count)
             return failure(e, a_badarg);
     }
-    if (parent && ((fn->flags & F_FREE_CONTROL) || (fn->flags & F_CLOSE_HANDLE))) {
-        if ((fn->flags & F_FREE_CONTROL) && control_has_cursor(s, parent))
-            return failure(e, atom(e, "solve_active"));
+    if (parent && ((fn->flags & F_FREE_CONTROL) || (fn->flags & F_CLOSE_HANDLE)))
         drain(parent);
-    }
     if (conversion_error)
         return conversion_error == 2 ? out_of_memory(e) : failure(e, a_badarg);
     if (!adapt_callbacks(s, fn, values))
@@ -1441,6 +1493,10 @@ static ERL_NIF_TERM invoke(ErlNifEnv *e, Session *s, Function *fn, ERL_NIF_TERM 
             return failure(e, a_closed);
         }
     }
+    bool backend_begin = control && !strcmp(fn->name, "clingo_backend_begin");
+    bool backend_end = control && !strcmp(fn->name, "clingo_backend_end");
+    if (backend_begin || backend_end)
+        atomic_store(&control->control_phase, CONTROL_BACKEND_TRANSITION);
     counted(fn->name);
     if (fn->direct)
         fn->direct(values, &ret);
@@ -1453,6 +1509,12 @@ static ERL_NIF_TERM invoke(ErlNifEnv *e, Session *s, Function *fn, ERL_NIF_TERM 
         else if (!call_typed(fn->callback_type, fn->address, values, &ret))
             return failure(e, a_badarg);
     }
+    if (backend_begin && ret.u) {
+        control->backend = storage[0].p;
+        control->backend_scope = execution_scope;
+        atomic_store(&control->control_phase, CONTROL_BACKEND);
+    } else if (backend_begin || backend_end)
+        clear_backend(control);
     if (registration) {
         if (ret.u) {
             registration->next = scripts;
@@ -1469,6 +1531,10 @@ static ERL_NIF_TERM invoke(ErlNifEnv *e, Session *s, Function *fn, ERL_NIF_TERM 
     if (types[resolve(fn->result)].kind == K_BOOL && !ret.u &&
         clingo_error_code() != clingo_error_success)
         return native_error(e);
+    if (ret.u && execution_scope && execution_scope->managed &&
+        (!strcmp(fn->name, "clingo_control_register_propagator") ||
+         !strcmp(fn->name, "clingo_control_register_observer")))
+        atomic_store(&execution_scope->retained, 1);
     /* Bind each output cell to this generation before the caller can read it. */
     for (unsigned i = 0; i < count; i++) {
         Type *a = &types[resolve(tids[i])];
@@ -1600,7 +1666,10 @@ static ERL_NIF_TERM execute_impl(ErlNifEnv *e, Session *s, ERL_NIF_TERM operatio
     int argc;
     if (!enif_get_tuple(e, arguments, &argc, &args))
         return failure(e, a_badarg);
-    if (!strcmp(op, "scope_open") && argc == 0) {
+    if (!strcmp(op, "scope_open") && argc == 1) {
+        ErlNifPid owner;
+        if (!enif_get_local_pid(e, args[0], &owner))
+            return failure(e, a_badarg);
         ScopeHandle *handle = enif_alloc_resource(scope_rt, sizeof(*handle));
         if (!handle)
             return out_of_memory(e);
@@ -1612,6 +1681,7 @@ static ERL_NIF_TERM execute_impl(ErlNifEnv *e, Session *s, ERL_NIF_TERM operatio
             return out_of_memory(e);
         }
         region->handles = 1;
+        region->owner = owner;
         handle->session = s;
         handle->scope = region;
         enif_keep_resource(s->resource);
@@ -1810,7 +1880,9 @@ static ERL_NIF_TERM execute_impl(ErlNifEnv *e, Session *s, ERL_NIF_TERM operatio
 static ERL_NIF_TERM open_nif(ErlNifEnv *e, int argc, const ERL_NIF_TERM args[]) {
     (void)argc;
     ErlNifPid pid;
-    if (!enif_get_local_pid(e, args[0], &pid))
+    ErlNifUInt64 limit;
+    if (!enif_get_local_pid(e, args[0], &pid) || !enif_get_uint64(e, args[1], &limit) ||
+        limit < sizeof(Session))
         return enif_make_badarg(e);
     SessionHandle *handle = enif_alloc_resource(session_rt, sizeof(*handle));
     if (!handle)
@@ -1823,13 +1895,6 @@ static ERL_NIF_TERM open_nif(ErlNifEnv *e, int argc, const ERL_NIF_TERM args[]) 
     }
     handle->session = s;
     s->resource = handle;
-    ErlNifUInt64 limit = 256u * 1024u * 1024u;
-    if (argc == 2 && (!enif_get_uint64(e, args[1], &limit) || limit < sizeof(*s))) {
-        handle->session = NULL;
-        free(s);
-        enif_release_resource(handle);
-        return enif_make_badarg(e);
-    }
     s->arena_limit = limit;
     atomic_store(&s->arena_used, sizeof(*s));
     s->dispatcher = pid;
@@ -1840,6 +1905,7 @@ static ERL_NIF_TERM open_nif(ErlNifEnv *e, int argc, const ERL_NIF_TERM args[]) 
     return term;
 }
 static ERL_NIF_TERM run_nif(ErlNifEnv *e, int argc, const ERL_NIF_TERM args[]) {
+    (void)argc;
     Session *s;
     if (!get_session(e, args[0], &s))
         return failure(e, a_badarg);
@@ -1849,7 +1915,7 @@ static ERL_NIF_TERM run_nif(ErlNifEnv *e, int argc, const ERL_NIF_TERM args[]) {
         (!strcmp(operation, "memory") || !strcmp(operation, "scope_open")))
         sweep(s);
     Scope *region = NULL;
-    ERL_NIF_TERM ret = argc == 4 && !scope_get(e, args[3], s, &region)
+    ERL_NIF_TERM ret = !enif_is_identical(args[3], a_nil) && !scope_get(e, args[3], s, &region)
                            ? failure(e, a_closed)
                            : execute(e, s, args[1], args[2], NULL, region);
     pthread_mutex_unlock(&s->calls);
@@ -1922,7 +1988,7 @@ static ERL_NIF_TERM nested_nif(ErlNifEnv *e, int argc, const ERL_NIF_TERM args[]
     if (!transport_allowed(e, args[2]) || !transport_allowed(e, args[3]))
         return failure(e, atom(e, "transport_limit"));
     Scope *region = NULL;
-    if (argc == 5 && !scope_get(e, args[4], s, &region))
+    if (!enif_is_identical(args[4], a_nil) && !scope_get(e, args[4], s, &region))
         return failure(e, a_closed);
     Job *j = calloc(1, sizeof(*j));
     if (!j)
@@ -1933,7 +1999,7 @@ static ERL_NIF_TERM nested_nif(ErlNifEnv *e, int argc, const ERL_NIF_TERM args[]
         return out_of_memory(e);
     }
     j->region = region;
-    if (argc == 5)
+    if (region)
         enif_make_copy(j->env, args[4]);
     j->operation = enif_make_copy(j->env, args[2]);
     j->args = enif_make_copy(j->env, args[3]);
@@ -2199,7 +2265,8 @@ static int load(ErlNifEnv *e, void **priv, ERL_NIF_TERM info) {
     int major, minor, revision;
     initialize_globals();
     clingo_version(&major, &minor, &revision);
-    if (major != 5 || minor != 8 || revision != 2 || !ast_metadata_matches())
+    if (major != CLINGO_VERSION_MAJOR || minor != CLINGO_VERSION_MINOR ||
+        revision != CLINGO_VERSION_REVISION || !ast_metadata_matches())
         return -1;
     scope_rt = enif_open_resource_type(e, NULL, "clingo_scope", DESTRUCTOR(scope_destroy),
                                        ERL_NIF_RT_CREATE, NULL);
@@ -2244,11 +2311,8 @@ static ERL_NIF_TERM cleanup_wait_nif(ErlNifEnv *e, int argc, const ERL_NIF_TERM 
 }
 static ErlNifFunc nifs[] = {{"callback_arity", 1, callback_arity_nif, 0},
                             {"cleanup_wait", 0, cleanup_wait_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
-                            {"open", 1, open_nif, 0},
                             {"open", 2, open_nif, 0},
-                            {"run", 3, run_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND},
                             {"run", 4, run_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND},
-                            {"nested", 4, nested_nif, 0},
                             {"nested", 5, nested_nif, 0},
                             {"reply", 2, reply_nif, 0},
                             {"close", 1, close_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND},

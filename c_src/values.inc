@@ -4,9 +4,13 @@ struct Cursor {
     Session *session;
     Node *control;
     clingo_solve_handle_t *handle;
+    bool async;
     _Atomic int closed, users;
     Cursor *next;
     Scope *scope, *registration;
+    clingo_configuration_t *configuration;
+    clingo_id_t models_key;
+    char previous_models[32]; /* A decimal model count, including the terminator. */
     clingo_solve_event_callback_t notify;
     void *notify_data;
     _Atomic int error;
@@ -61,6 +65,12 @@ static int cursor_close(Session *s, Cursor *c) {
         nanosleep(&pause, NULL);
     }
     bool success = clingo_solve_handle_close(c->handle);
+    if (c->configuration) {
+        bool restored = clingo_configuration_value_set(c->configuration, c->models_key,
+                                                       c->previous_models);
+        success = success && restored;
+    }
+    atomic_store(&c->control->control_phase, CONTROL_IDLE);
     pthread_mutex_lock(&s->nodes);
     Cursor **at = &s->cursors;
     while (*at && *at != c)
@@ -94,15 +104,6 @@ static void cleanup_cursors(Session *s) {
         cursor_close(s, c);
         enif_release_resource(c);
     }
-}
-static int control_has_cursor(Session *s, Node *control) {
-    pthread_mutex_lock(&s->nodes);
-    Cursor *c = s->cursors;
-    while (c && c->control != control->identity)
-        c = c->next;
-    int active = c != NULL;
-    pthread_mutex_unlock(&s->nodes);
-    return active;
 }
 static void cleanup_cursor_scope(Session *s, Scope *scope) {
     Scope *previous = execution_scope;
@@ -310,6 +311,62 @@ error:
     free(cost);
     return native_error(e);
 }
+static bool find_literal(Node *control, clingo_symbol_t symbol, clingo_literal_t *literal) {
+    clingo_symbolic_atoms_t const *atoms;
+    clingo_symbolic_atom_iterator_t iterator;
+    bool found;
+    *literal = 0;
+    return clingo_control_symbolic_atoms(control->data, &atoms) &&
+           clingo_symbolic_atoms_find(atoms, symbol, &iterator) &&
+           clingo_symbolic_atoms_is_valid(atoms, iterator, &found) &&
+           (!found || clingo_symbolic_atoms_literal(atoms, iterator, literal));
+}
+
+static bool ensure_false_literal(Node *control) {
+    if (control->false_literal)
+        return true;
+    clingo_backend_t *backend;
+    clingo_atom_t atom;
+    if (!clingo_control_backend(control->data, &backend) || !clingo_backend_begin(backend))
+        return false;
+    bool added = clingo_backend_add_atom(backend, NULL, &atom) &&
+                 clingo_backend_external(backend, atom, clingo_external_type_false);
+    bool ended = clingo_backend_end(backend);
+    if (added && ended)
+        control->false_literal = (clingo_literal_t)atom;
+    return added && ended;
+}
+
+/* Resolve all symbolic assumptions in the same native operation that opens the solve. */
+static int solve_assumptions(ErlNifEnv *e, Node *control, ERL_NIF_TERM terms,
+                             clingo_literal_t *literals, size_t *count) {
+    ERL_NIF_TERM term;
+    while (enif_get_list_cell(e, terms, &term, &terms)) {
+        clingo_literal_t literal;
+        if (enif_get_int(e, term, &literal)) {
+            literals[(*count)++] = literal;
+            continue;
+        }
+        const ERL_NIF_TERM *pair;
+        int arity;
+        clingo_symbol_t symbol;
+        if (!enif_get_tuple(e, term, &arity, &pair) || arity != 2 ||
+            !enif_get_uint64(e, pair[0], &symbol) ||
+            !(enif_is_identical(pair[1], a_true) || enif_is_identical(pair[1], a_false)))
+            return 0;
+        if (!find_literal(control, symbol, &literal))
+            return -1;
+        if (literal) {
+            literals[(*count)++] = enif_is_identical(pair[1], a_true) ? literal : -literal;
+        } else if (enif_is_identical(pair[1], a_true)) {
+            if (!ensure_false_literal(control))
+                return -1;
+            literals[(*count)++] = control->false_literal;
+        }
+    }
+    return 1;
+}
+
 static ERL_NIF_TERM values(ErlNifEnv *e, Session *s, const char *op, int argc,
                            const ERL_NIF_TERM *args) {
     if (!strncmp(op, "values_symbol_", 14))
@@ -359,45 +416,22 @@ static ERL_NIF_TERM values(ErlNifEnv *e, Session *s, const char *op, int argc,
         free(symbols);
         return success ? value_ok(e, a_true) : native_error(e);
     }
-    if ((!strcmp(op, "values_literal") || !strcmp(op, "values_assumption")) && argc >= 2) {
+    if (!strcmp(op, "values_literal") && argc == 2) {
         Pointer *p;
         clingo_symbol_t symbol;
         if (!get_pointer(e, args[0], s, &p) || native_object(p->node->type) != 1 ||
             !enif_get_uint64(e, args[1], &symbol))
             return failure(e, a_badarg);
-        clingo_symbolic_atoms_t const *atoms;
-        clingo_symbolic_atom_iterator_t iterator;
-        bool valid_atom;
+        Node *control = p->node->identity;
+        const char *blocked = control_guard(e, s, control, op);
+        if (blocked)
+            return failure(e, atom(e, blocked));
         clingo_literal_t literal;
-        if (!clingo_control_symbolic_atoms(p->node->data, &atoms) ||
-            !clingo_symbolic_atoms_find(atoms, symbol, &iterator) ||
-            !clingo_symbolic_atoms_is_valid(atoms, iterator, &valid_atom))
+        if (!find_literal(control, symbol, &literal))
             return native_error(e);
-        if (valid_atom) {
-            if (!clingo_symbolic_atoms_literal(atoms, iterator, &literal))
-                return native_error(e);
-            if (argc == 3 && enif_is_identical(args[2], a_false))
-                literal = -literal;
-            return value_ok(e, enif_make_int(e, literal));
-        }
-        if (argc != 3 || enif_is_identical(args[2], a_false))
-            return value_ok(e, a_nil);
-        Node *identity = p->node->identity;
-        if (!identity->false_literal) {
-            clingo_backend_t *backend;
-            clingo_atom_t atom;
-            if (!clingo_control_backend(p->node->data, &backend) || !clingo_backend_begin(backend))
-                return native_error(e);
-            bool success = clingo_backend_add_atom(backend, NULL, &atom) &&
-                           clingo_backend_external(backend, atom, clingo_external_type_false);
-            bool ended = clingo_backend_end(backend);
-            if (!success || !ended)
-                return native_error(e);
-            identity->false_literal = (clingo_literal_t)atom;
-        }
-        return value_ok(e, enif_make_int(e, identity->false_literal));
+        return value_ok(e, literal ? enif_make_int(e, literal) : a_nil);
     }
-    if (!strcmp(op, "values_open") && argc == 4) {
+    if (!strcmp(op, "values_open") && argc == 5) {
         Pointer *control, *notify = NULL;
         unsigned count, mode;
         if (!get_pointer(e, args[0], s, &control) || native_object(control->node->type) != 1 ||
@@ -408,19 +442,13 @@ static ERL_NIF_TERM values(ErlNifEnv *e, Session *s, const char *op, int argc,
              (!get_pointer(e, args[3], s, &notify) ||
               types[resolve(notify->node->type)].kind != K_CALLBACK)))
             return failure(e, a_badarg);
-        if (control_has_cursor(s, control->node))
-            return failure(e, atom(e, "solve_active"));
+        Node *identity = control->node->identity;
+        const char *blocked = control_guard(e, s, identity, op);
+        if (blocked)
+            return failure(e, atom(e, blocked));
         clingo_literal_t *assumptions = malloc((count ? count : 1) * sizeof(*assumptions));
         if (!assumptions)
             return out_of_memory(e);
-        ERL_NIF_TERM head, tail = args[1];
-        for (unsigned i = 0; i < count; i++) {
-            enif_get_list_cell(e, tail, &head, &tail);
-            if (!enif_get_int(e, head, &assumptions[i])) {
-                free(assumptions);
-                return failure(e, a_badarg);
-            }
-        }
         Cursor *cursor = enif_alloc_resource(cursor_rt, sizeof(*cursor));
         if (!cursor) {
             free(assumptions);
@@ -428,7 +456,8 @@ static ERL_NIF_TERM values(ErlNifEnv *e, Session *s, const char *op, int argc,
         }
         memset(cursor, 0, sizeof(*cursor));
         cursor->session = s;
-        cursor->control = control->node->identity;
+        cursor->control = identity;
+        cursor->async = (mode & clingo_solve_mode_async) != 0;
         cursor->scope = execution_scope;
         while (cursor->scope && cursor->scope->managed)
             cursor->scope = cursor->scope->parent;
@@ -446,12 +475,45 @@ static ERL_NIF_TERM values(ErlNifEnv *e, Session *s, const char *op, int argc,
         }
         cursor->notify = cb;
         cursor->notify_data = data;
-        bool success = clingo_control_solve(control->node->data, mode, assumptions, count,
+        if (!enif_is_identical(args[4], a_nil)) {
+            char *models = value_string(e, args[4]);
+            if (!models) {
+                free(assumptions);
+                enif_release_resource(cursor);
+                return failure(e, a_badarg);
+            }
+            clingo_id_t root;
+            bool configured =
+                clingo_control_configuration(identity->data, &cursor->configuration) &&
+                clingo_configuration_root(cursor->configuration, &root) &&
+                clingo_configuration_map_at(cursor->configuration, root, "solve.models",
+                                            &cursor->models_key) &&
+                clingo_configuration_value_get(cursor->configuration, cursor->models_key,
+                                               cursor->previous_models,
+                                               sizeof(cursor->previous_models)) &&
+                clingo_configuration_value_set(cursor->configuration, cursor->models_key, models);
+            free(models);
+            if (!configured) {
+                free(assumptions);
+                enif_release_resource(cursor);
+                return native_error(e);
+            }
+        }
+        atomic_store(&identity->control_phase, CONTROL_SOLVING);
+        size_t assumption_count = 0;
+        int prepared = solve_assumptions(e, identity, args[1], assumptions, &assumption_count);
+        bool success = prepared == 1 &&
+                       clingo_control_solve(identity->data, mode, assumptions, assumption_count,
                                             cb ? cursor_notify : NULL, cursor, &cursor->handle);
         free(assumptions);
         if (!success) {
+            ERL_NIF_TERM error = prepared == 0 ? failure(e, a_badarg) : native_error(e);
+            if (cursor->configuration)
+                clingo_configuration_value_set(cursor->configuration, cursor->models_key,
+                                               cursor->previous_models);
+            atomic_store(&identity->control_phase, CONTROL_IDLE);
             enif_release_resource(cursor);
-            return native_error(e);
+            return error;
         }
         if (cursor->registration)
             atomic_store(&cursor->registration->retained, 1);
@@ -482,19 +544,22 @@ static ERL_NIF_TERM values(ErlNifEnv *e, Session *s, const char *op, int argc,
                : success        ? value_ok(e, a_ok)
                                 : native_error(e);
     }
-    if ((!strcmp(op, "values_model") || !strcmp(op, "values_last")) && argc == 3) {
+    bool next = !strcmp(op, "values_next"), last = !strcmp(op, "values_last");
+    if (argc == 3 && (next || last || !strcmp(op, "values_model"))) {
         unsigned show;
         if (!enif_get_uint(e, args[1], &show))
             return failure(e, a_badarg);
-        clingo_model_t const *model = NULL;
-        bool success;
-        if (!strcmp(op, "values_last"))
-            success = clingo_solve_handle_last(c->handle, &model);
-        else {
-            clingo_model_t const *m = NULL;
-            success = clingo_solve_handle_model(c->handle, &m);
-            model = m;
+        if (next && !clingo_solve_handle_resume(c->handle))
+            return cursor_failed(c) ? cursor_error(e, c) : native_error(e);
+        if (c->async && !last && !cursor_failed(c)) {
+            bool ready;
+            clingo_solve_handle_wait(c->handle, -1, &ready);
         }
+        if (cursor_failed(c))
+            return cursor_error(e, c);
+        clingo_model_t const *model = NULL;
+        bool success = last ? clingo_solve_handle_last(c->handle, &model)
+                            : clingo_solve_handle_model(c->handle, &model);
         if (cursor_failed(c))
             return cursor_error(e, c);
         if (!success)

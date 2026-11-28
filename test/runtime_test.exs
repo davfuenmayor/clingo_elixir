@@ -17,7 +17,7 @@ defmodule Clingo.RuntimeTest do
     %Clingo.Result{models: [%{shown: ["a(-2147483648)"]}]} = Clingo.solve!("a(-0o20000000000).")
     [%{shown: [_]}] = Clingo.models("1 {a;b} 1.", models: :all) |> Enum.take(1)
     %{exit_code: 0, output: output} = Clingo.CLI.run!(["--version"])
-    true = output =~ "5.8.2"
+    true = output =~ "5.8.3"
     IO.puts("RELOCATED_RUNTIME_PASS")
     """)
 

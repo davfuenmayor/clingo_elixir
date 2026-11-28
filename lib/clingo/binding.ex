@@ -7,10 +7,12 @@ defmodule Clingo.Binding do
   def call(session, operation, supplied) do
     meta = M.function(operation)
     args = meta["arguments"]
-    values = Map.new(Enum.zip(meta["inputs"], supplied))
+    inputs = meta["inputs"]
 
-    unless length(supplied) == length(meta["inputs"]),
+    unless length(supplied) == length(inputs),
       do: raise(ArgumentError, "invalid argument count for #{operation}")
+
+    values = Map.new(Enum.zip(inputs, supplied))
 
     counts =
       Map.new(meta["input_arrays"], fn {name, size} ->
@@ -78,14 +80,12 @@ defmodule Clingo.Binding do
     end
   end
 
-  defp resolved(type), do: M.resolved(type)
-
-  defp target(type), do: type |> resolved() |> Map.fetch!("target")
+  defp target(type), do: type |> M.resolved() |> Map.fetch!("target")
 
   defp prepare(_s, _type, nil), do: nil
 
   defp prepare(s, type, value) do
-    case {resolved(type), value} do
+    case {M.resolved(type), value} do
       {%{"kind" => "callback"}, fun} when is_function(fun) ->
         Clingo.callback(s, type, fun)
 

@@ -21,7 +21,7 @@ defmodule Clingo.Scope do
     end
   end
 
-  def on_error(cleanup) do
+  defp on_error(cleanup) do
     try do
       cleanup.()
     catch

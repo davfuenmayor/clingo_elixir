@@ -3,8 +3,9 @@ defmodule Clingo.BundleTest do
 
   setup do
     root = Path.join(System.tmp_dir!(), "clingo-bundle-#{System.unique_integer([:positive])}")
-    File.mkdir_p!(root)
+    File.mkdir_p!(Path.join(root, "c_src"))
     File.cp!("mix.exs", Path.join(root, "mix.exs"))
+    File.cp!("c_src/clingo.h", Path.join(root, "c_src/clingo.h"))
     on_exit(fn -> File.rm_rf!(root) end)
     os = :os.type()
 
@@ -59,11 +60,19 @@ defmodule Clingo.BundleTest do
     refute File.exists?(Path.join(ctx.root, "priv/.bundle"))
   end
 
+  test "installation rejects an incomplete bundle with a valid checksum", ctx do
+    archive = bundle(%{ctx | files: []}, ctx.target)
+    {output, status} = run(ctx, archive)
+    assert status != 0
+    assert output =~ "missing native files"
+    refute File.exists?(Path.join(ctx.root, "priv/.bundle"))
+  end
+
   defp bundle(ctx, target) do
     archive = Path.join(ctx.root, "custom.tar.gz")
 
     files =
-      [{~c"clingo/target", target <> "\n"}] ++
+      [{~c"clingo/target", target <> "\n"}, {~c"clingo/clingo.h", File.read!("c_src/clingo.h")}] ++
         Enum.map(ctx.files, &{String.to_charlist("clingo/#{&1}"), "fixture"})
 
     :ok = :erl_tar.create(String.to_charlist(archive), files, [:compressed])

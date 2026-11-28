@@ -17,6 +17,7 @@ defmodule Clingo.Dispatcher do
        pending: %{},
        active: nil,
        command: nil,
+       closing: [],
        queue: :queue.new(),
        max_queue: Keyword.get(options, :max_queue, 1024),
        max_callbacks: Keyword.get(options, :max_callbacks, 1024)
@@ -24,6 +25,22 @@ defmodule Clingo.Dispatcher do
   end
 
   def handle_call({:attach, native}, _, state), do: {:reply, :ok, %{state | native: native}}
+
+  def handle_call({:close, interrupt?}, from, %{closing: []} = state) do
+    native = state.native
+    if interrupt?, do: spawn(fn -> Clingo.Native.abort(native) end)
+
+    for {waiting, _, _} <- :queue.to_list(state.queue),
+        do: GenServer.reply(waiting, {:error, :closed})
+
+    {:noreply, dispatch(%{state | closing: [from], queue: :queue.new()})}
+  end
+
+  def handle_call({:close, _}, from, state),
+    do: {:noreply, %{state | closing: [from | state.closing]}}
+
+  def handle_call({:lease, _}, _, %{closing: [_ | _]} = state),
+    do: {:reply, {:error, :closed}, state}
 
   def handle_call({:lease, key}, {owner, _}, state) do
     if Map.has_key?(state.leases, key) do
@@ -36,19 +53,9 @@ defmodule Clingo.Dispatcher do
   end
 
   def handle_call({:release_lease, key, ref}, _, state) do
-    case state.leases[key] do
-      %{ref: ^ref} ->
-        Process.demonitor(ref, [:flush])
-        {:reply, :ok, %{state | leases: Map.delete(state.leases, key)}}
-
-      _ ->
-        {:reply, :ok, state}
-    end
+    state = if match?(%{ref: ^ref}, state.leases[key]), do: drop_lease(state, key), else: state
+    {:reply, :ok, state}
   end
-
-  def handle_call({:idle, key}, _, state),
-    do:
-      {:reply, if(Map.has_key?(state.leases, key), do: {:error, :solve_active}, else: :ok), state}
 
   def handle_call({:register, fun}, _, state) do
     {:reply, state.next,
@@ -58,20 +65,23 @@ defmodule Clingo.Dispatcher do
   def handle_call({:unregister, id}, _, state),
     do: {:reply, :ok, %{state | callbacks: Map.delete(state.callbacks, id)}}
 
+  def handle_call({:native, _, _}, _, %{closing: [_ | _]} = state),
+    do: {:reply, {:error, :closed}, state}
+
   # Mutex waiters stay in BEAM processes; only the active call enters a dirty NIF.
   def handle_call({:native, operation, args}, from, state) do
-    {logical_operation, logical_args} = command(operation, args)
+    job = {from, operation, args}
 
-    if blocked_mutation?(logical_operation, logical_args, state) do
-      {:reply, {:error, :solve_active}, state}
+    if state.active && :queue.len(state.queue) >= state.max_queue && !cleanup?(operation, args) do
+      {:reply, {:error, :busy}, state}
     else
-      if state.active && :queue.len(state.queue) >= state.max_queue do
-        {:reply, {:error, :busy}, state}
-      else
-        queue = :queue.in({from, operation, args}, state.queue)
-        {:noreply, dispatch(%{state | queue: queue})}
-      end
+      {:noreply, dispatch(%{state | queue: :queue.in(job, state.queue)})}
     end
+  end
+
+  def handle_info({:clingo_result, pid, result}, %{active: {pid, ref, :close}} = state) do
+    Process.demonitor(ref, [:flush])
+    close_result(state, result)
   end
 
   def handle_info(
@@ -104,6 +114,9 @@ defmodule Clingo.Dispatcher do
 
   def handle_info({:DOWN, ref, :process, _, _}, %{owner: ref} = state),
     do: {:stop, :normal, state}
+
+  def handle_info({:DOWN, ref, :process, _, reason}, %{active: {_, ref, :close}} = state),
+    do: close_result(state, {:error, {:native_worker_exited, reason}})
 
   def handle_info({:DOWN, ref, :process, _, reason}, %{active: {_, ref, from}} = state) do
     GenServer.reply(from, {:error, {:native_worker_exited, reason}})
@@ -141,16 +154,15 @@ defmodule Clingo.Dispatcher do
   end
 
   defp pending_open?(state, key) do
-    matches = fn
-      {:run, [:values_open, {^key, _, _, _}]} -> true
-      _ -> false
-    end
-
-    matches.(state.command) or
-      Enum.any?(:queue.to_list(state.queue), fn {_, op, args} -> matches.(command(op, args)) end)
+    opening_control(state.command) == key or
+      Enum.any?(:queue.to_list(state.queue), fn {_, op, args} ->
+        opening_control({op, args}) == key
+      end)
   end
 
-  defp retain_cursor_owner(state, {:run, [:values_open, {key, _, _, _}]}, result) do
+  defp retain_cursor_owner(state, command, result) do
+    key = opening_control(command)
+
     case {state.leases[key], result} do
       {nil, _} ->
         state
@@ -161,51 +173,27 @@ defmodule Clingo.Dispatcher do
         %{state | leases: Map.put(state.leases, key, lease)}
 
       {%{owner: nil}, _} ->
-        %{state | leases: Map.delete(state.leases, key)}
+        drop_lease(state, key)
 
       _ ->
         state
     end
   end
 
-  defp retain_cursor_owner(state, _, _), do: state
-
   defp drain_cursor(state, key, lease) do
     session = %Clingo{native: state.native, dispatcher: self()}
 
     spawn(fn ->
       try do
-        try do
-          Clingo.cancel_cursor(session, lease.cursor)
-        after
-          Clingo.values(session, :values_close, [lease.cursor])
-        end
+        Clingo.Scope.run(
+          fn -> Clingo.cancel_cursor(session, lease.cursor) end,
+          fn -> Clingo.SolveHandle.close(session, key, lease.cursor, lease.ref) end
+        )
       rescue
         ArgumentError -> :ok
-      after
-        if Process.alive?(session.dispatcher),
-          do: GenServer.call(session.dispatcher, {:release_lease, key, lease.ref})
       end
     end)
   end
-
-  defp blocked_mutation?(:run, [operation, [key | _]], state)
-       when operation in [
-              :clingo_control_add,
-              :clingo_control_load,
-              :clingo_control_load_aspif,
-              :clingo_control_ground,
-              :clingo_control_cleanup,
-              :clingo_control_free,
-              :clingo_control_assign_external,
-              :clingo_control_release_external,
-              :clingo_control_remove_minimize,
-              :clingo_control_register_propagator,
-              :clingo_control_register_observer
-            ],
-       do: Map.has_key?(state.leases, key)
-
-  defp blocked_mutation?(_, _, _), do: false
 
   def terminate(_, %{native: native}) when not is_nil(native) do
     spawn(fn ->
@@ -252,22 +240,25 @@ defmodule Clingo.Dispatcher do
     {:noreply, %{state | pending: Map.put(state.pending, ref, request)}}
   end
 
+  defp close_result(state, result) do
+    for from <- state.closing, do: GenServer.reply(from, result)
+
+    case result do
+      :ok -> {:stop, :normal, %{state | native: nil}}
+      _ -> {:noreply, %{state | active: nil, command: nil, closing: []}}
+    end
+  end
+
+  defp dispatch(%{active: nil, closing: [_ | _]} = state),
+    do: start_native(state, :close, :close, [])
+
   defp dispatch(%{active: nil} = state) do
     case :queue.out(state.queue) do
       {{:value, {from, operation, args}}, queue} ->
-        dispatcher = self()
-        native = state.native
-
-        if Process.alive?(elem(from, 0)) do
-          {pid, ref} =
-            spawn_monitor(fn ->
-              result = apply(Clingo.Native, operation, [native | args])
-              send(dispatcher, {:clingo_result, self(), result})
-            end)
-
-          %{state | active: {pid, ref, from}, command: command(operation, args), queue: queue}
+        if Process.alive?(elem(from, 0)) or cleanup?(operation, args) do
+          start_native(%{state | queue: queue}, from, operation, args)
         else
-          state = discard_abandoned_open(state, operation, args)
+          state = drop_lease(state, opening_control({operation, args}))
           dispatch(%{state | queue: queue})
         end
 
@@ -278,26 +269,37 @@ defmodule Clingo.Dispatcher do
 
   defp dispatch(state), do: state
 
-  defp command(:run, [operation, args, _scope]), do: {:run, [operation, args]}
-  defp command(operation, args), do: {operation, args}
+  defp start_native(state, from, operation, args) do
+    dispatcher = self()
+    native = state.native
 
-  defp discard_abandoned_open(state, :run, [operation, args, _scope]),
-    do: discard_abandoned_open(state, :run, [operation, args])
+    {pid, ref} =
+      spawn_monitor(fn ->
+        result = apply(Clingo.Native, operation, [native | args])
+        send(dispatcher, {:clingo_result, self(), result})
+      end)
 
-  defp discard_abandoned_open(state, :run, [:values_open, {key, _, _, _}]) do
-    case state.leases[key] do
-      nil ->
+    %{state | active: {pid, ref, from}, command: {operation, args}}
+  end
+
+  defp cleanup?(:run, [op, _, _]), do: op in [:scope_close, :values_close, :clingo_backend_end]
+  defp cleanup?(_, _), do: false
+
+  defp opening_control({:run, [:values_open, {key, _, _, _, _}, _]}), do: key
+  defp opening_control(_), do: nil
+
+  defp drop_lease(state, key) do
+    case Map.pop(state.leases, key) do
+      {nil, _} ->
         state
 
-      lease ->
-        Process.demonitor(lease.ref, [:flush])
-        %{state | leases: Map.delete(state.leases, key)}
+      {%{ref: ref}, leases} ->
+        Process.demonitor(ref, [:flush])
+        %{state | leases: leases}
     end
   end
 
-  defp discard_abandoned_open(state, _, _), do: state
-
-  defp retain_script_owner(state, {:run, [operation, _]}, {:ok, true})
+  defp retain_script_owner(state, {:run, [operation, _, _]}, {:ok, true})
        when operation in [:clingo_register_script, "clingo_register_script"] do
     if state.owner, do: Process.demonitor(state.owner, [:flush])
     %{state | owner: nil}

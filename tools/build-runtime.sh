@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source tools/prepare-source.sh
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) host=linux-x86_64 ;;
   Linux-aarch64) host=linux-aarch64 ;;
@@ -13,24 +14,12 @@ target=${CLINGO_TARGET:-$host}
 cache=${CLINGO_BUILD_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/clingo-elixir/$target}
 mkdir -p "$cache" native/licenses
 cache=$(cd "$cache" && pwd -P)
-source=${CLINGO_SOURCE:-${XDG_CACHE_HOME:-$HOME/.cache}/clingo-elixir/source}
-[ -d "$source" ] || git clone --depth 1 --branch v5.8.2 https://github.com/potassco/clingo.git "$source"
-source=$(cd "$source" && pwd -P)
-commit=a99ffb2a58293c68b28fcc283a1d1c9ccad900fe
-[ "$(git -C "$source" rev-parse HEAD)" = "$commit" ]
-git -C "$source" diff --exit-code HEAD --
-cmp c_src/clingo.h "$source/libclingo/clingo.h"
-patch="$PWD/tools/patches/clingo-5.8.2.patch"
-if ! cmp -s "$patch" "$cache/.upstream.patch"; then
-  elixir --erl '+S 1:1' -e 'File.rm_rf!(hd(System.argv()))' "$cache/source"
-  mkdir -p "$cache/source"
-  git -C "$source" archive "$commit" | tar -x -C "$cache/source"
-  (cd "$cache/source" && git apply "$patch")
-  cp "$patch" "$cache/.upstream.patch"
-fi
+checkout=${CLINGO_SOURCE:-${XDG_CACHE_HOME:-$HOME/.cache}/clingo-elixir/source-$clingo_version}
+prepare_source "$checkout" "$cache"
+source="$cache/source"
 cc=${CC:-cc}
 cxx=${CXX:-c++}
-strip_command=strip
+strip_command='strip'
 extension=so
 flags=()
 link_flags=()
@@ -82,7 +71,7 @@ cmake -S "$cache/source" -B "$cache/build" -G Ninja \
 cmake --build "$cache/build" --parallel "${BUILD_JOBS:-4}"
 cmake --install "$cache/build"
 mkdir -p "$cache/install/share/clingo_elixir"
-cp "$patch" "$cache/install/share/clingo_elixir/upstream.patch"
+cp "$clingo_patch" "$cache/install/share/clingo_elixir/upstream.patch"
 # Build against pinned OTP 29 headers regardless of the host OTP version.
 mkdir -p "$cache/otp"
 for file in erl_nif.h erl_drv_nif.h erl_nif_api_funcs.h; do
@@ -107,7 +96,7 @@ make -B CC="$cc" ERL_INCLUDE="$cache/otp" CLINGO_PREFIX="$cache/install" \
 home="$cache/stage/clingo"
 echo "$target" > "$home/target"
 cp c_src/clingo.h "$home/"
-cp "$patch" "$home/upstream.patch"
+cp "$clingo_patch" "$home/upstream.patch"
 cp "$source/LICENSE.md" native/licenses/clingo-LICENSE.md
 cp "$source/clasp/LICENSE" native/licenses/clasp-LICENSE.txt
 cp "$source/clasp/libpotassco/LICENSE" native/licenses/potassco-LICENSE.txt
@@ -142,6 +131,6 @@ else
     codesign --force --sign - "$binary"
   done
 fi
-archive="native/clingo-5.8.2-$target.tar.gz"
+archive="native/clingo-$clingo_version-$target.tar.gz"
 tar -czf "$archive" -C "$cache/stage" clingo
 elixir --erl '+S 1:1' -e '[file] = System.argv(); hash = :crypto.hash(:sha256, File.read!(file)) |> Base.encode16(case: :lower); File.write!(file <> ".sha256", hash <> "\n")' "$archive"

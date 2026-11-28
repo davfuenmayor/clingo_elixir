@@ -22,6 +22,8 @@ defmodule Clingo.Model do
   end
 
   @doc false
+  def from_native(_s, nil), do: nil
+
   def from_native(s, map) do
     symbols = if map.symbols, do: Enum.map(map.symbols, &Clingo.Symbol.decode(s, &1))
     struct!(__MODULE__, %{map | shown: Enum.sort(map.shown), symbols: symbols})

@@ -3,7 +3,7 @@
 See [MULTIPLATFORM.md](../MULTIPLATFORM.md) for bundle construction, target
 status, platform test procedures, and remaining native-runner checks. The
 reference native host is Debian 13 / glibc 2.41, Elixir 1.20.4, OTP 29 and
-GCC 14.2, using pinned, patched clingo 5.8.2. Optional Python/Lua builds
+GCC 14.2, using pinned, patched clingo 5.8.3. Optional Python/Lua builds
 remain unvalidated.
 
 ## Reproduce checks

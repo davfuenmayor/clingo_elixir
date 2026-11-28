@@ -1,14 +1,15 @@
 # Multiplatform builds and tests
 
-The package installs a matching, checksum-verified clingo 5.8.2 runtime and NIF
-without downloading upstream source or invoking a compiler. Requires 64-bit
-Elixir 1.20.x and OTP 29+. Bundles include the pinned upstream fixes. Python
-and Lua integrations are disabled; Elixir callbacks remain available.
+The current source targets clingo 5.8.3 and requires 64-bit Elixir 1.20.x and
+OTP 29+. Build with `tools/bootstrap.sh` and compile with `CLINGO_PREFIX`, or
+provide a matching bundle. A complete bundle needs no system clingo or compiler.
+Python and Lua are disabled in the bundle. Elixir callbacks remain available.
 
 ## Platform status
 
-This table records work in this workspace; a cross-build is not a native test.
-Results below were recorded on 2026-10-17.
+Clingo 5.8.3 has been tested from source on Linux x86-64. The existing
+5.8.2 bundles and results below record earlier platform coverage. Each target
+needs a new 5.8.3 bundle and validation before distribution.
 
 | Target | Bundle and validation |
 | --- | --- |
@@ -18,9 +19,8 @@ Results below were recorded on 2026-10-17.
 | `macos-x86_64` | Native build path prepared; no archive or macOS runner available. |
 | `macos-aarch64` | Native build path prepared; no archive or macOS runner available. |
 
-Linux bundles target glibc 2.38+; builds currently use Debian 13 / GCC 14 and
-static GCC/C++ runtimes. This is a newer baseline than swi_elixir's glibc 2.31
-bundle. Oldest-glibc runtime validation remains pending. Windows 10+ and macOS
+Linux bundles target glibc 2.38+ with static GCC/C++ runtimes. Validation on
+the oldest glibc version remains pending. Windows 10+ and macOS
 12+ are intended baselines, subject to native validation. Alpine/musl, 32-bit
 BEAM, Windows ARM64, and native hot upgrades are excluded. Match the running
 BEAM's CPU, including under emulation. macOS cannot yet be advertised as
@@ -43,13 +43,14 @@ elixir tools/check_livebooks.exs
 | macOS | Xcode Command Line Tools, `brew install cmake ninja`, git, curl, make, Elixir/OTP. Use the target CPU natively; this path is unverified. |
 | Windows | MSYS2 **MINGW64** Bash, POSIX MinGW-w64 GCC/G++, binutils, make, CMake, Ninja, git, curl, tar, and Windows Elixir/OTP on `PATH`. Native MSYS2 builds still need validation. |
 
-The builder pins upstream v5.8.2, exports and patches a private source copy,
+The builder pins upstream v5.8.3, exports and patches a private source copy,
 checks the vendored C header, and compiles the library, NIF, and CLI driver.
 It downloads checksum-verified OTP 29.0 headers. Upstream files and build caches
 live under `${XDG_CACHE_HOME:-$HOME/.cache}/clingo-elixir`, outside the repo.
-An existing clean checkout can be selected with `CLINGO_SOURCE`.
+Set `CLINGO_SOURCE` to an existing upstream checkout containing the pinned tag.
+The build exports the pinned commit regardless of the checkout's current branch.
 
-Outputs are `native/clingo-5.8.2-<target>.tar.gz` and `.sha256`. Archives contain
+Outputs are `native/clingo-5.8.3-<target>.tar.gz` and `.sha256`. Archives contain
 one `clingo/` directory with native binaries, the header, target metadata,
 upstream patch record, and licenses. Linux uses `$ORIGIN`; macOS rewrites
 Mach-O dependencies and signs binaries after stripping; Windows keeps its DLL
@@ -83,7 +84,7 @@ Set `CLINGO_ELIXIR_BUNDLE` to a complete archive's absolute native path before
 compiling or starting Livebook; keep its `.sha256` beside it. For example:
 
 ```sh
-export CLINGO_ELIXIR_BUNDLE=/absolute/bundles/clingo-5.8.2-macos-aarch64.tar.gz
+export CLINGO_ELIXIR_BUNDLE=/absolute/bundles/clingo-5.8.3-macos-aarch64.tar.gz
 mix clean
 mix test
 ```
@@ -91,7 +92,7 @@ mix test
 Windows PowerShell:
 
 ```powershell
-$env:CLINGO_ELIXIR_BUNDLE = 'C:\bundles\clingo-5.8.2-windows-x86_64.tar.gz'
+$env:CLINGO_ELIXIR_BUNDLE = 'C:\bundles\clingo-5.8.3-windows-x86_64.tar.gz'
 mix clean
 mix test
 ```
@@ -108,7 +109,7 @@ the prebuilt bundle. Use it for sanitizer and allocation-injection builds.
 
 ## Test procedure
 
-Run `CLINGO_RETAINED_COVERAGE=1 mix test`, then
+With a matching bundle or `CLINGO_PREFIX` set, run `CLINGO_RETAINED_COVERAGE=1 mix test`, then
 `elixir tools/check_livebooks.exs` on each target. The full suite checks solving,
 model streams, integer boundaries, ASTs, observers/propagators, Elixir callbacks,
 script lifecycle, cancellation, owner death, and cleanup. Coverage requires all
@@ -158,6 +159,5 @@ archives/checksums, source inputs, tests, and these instructions are kept here.
 - Repeat actual Livebook runtime checks on the final archives for every target.
 - Recheck package size and notices once both macOS archives are included.
 
-The current three-bundle Hex archive is about 6.5 MiB. Generation determinism,
-AST metadata comparison, intentional loader-drift rejection, corrupted archive
-rejection, wrong-target rejection, and missing-file restoration also passed.
+Check generation determinism, AST metadata, loader compatibility, and incomplete
+or wrong-target bundle rejection before publishing.

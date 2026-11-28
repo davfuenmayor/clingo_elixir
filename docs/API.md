@@ -79,7 +79,7 @@ children `"clingo_ast_t*"`, and arrays `"char**"` / `"clingo_ast_t**"` followed 
 | AST/program builder | [AST](https://potassco.org/clingo/c-api/5.8/group__AST.html) | AST |
 | Applications/options/scripts | [ExtendingClingo](https://potassco.org/clingo/c-api/5.8/group__ExtendingClingo.html) | application |
 
-The 5.8 documentation and examples were reviewed for semantics; declarations are matched to the 5.8.2 header rather than to its 5.8.0 version macros. Python/C++ convenience APIs and private clingo implementation types are outside this library's scope. The experimental `control_clasp_facade` export is excluded: it is an unstable C++ implementation pointer, not a supported Elixir capability.
+The 5.8 documentation and examples were reviewed for semantics; declarations are matched to the 5.8.3 header rather than to its 5.8.0 version macros. Python/C++ convenience APIs and private clingo implementation types are outside this library's scope. The experimental `control_clasp_facade` export is excluded: it is an unstable C++ implementation pointer, not a supported Elixir capability.
 
 ## Small helpers and admission limits
 

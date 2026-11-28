@@ -49,9 +49,17 @@ to capture the error, including on asynchronous solver threads.
 A managed Cursor keeps its session alive. The active cursor list owns another
 reference until close. Cancellation increments `users`; close sets `closed`,
 drains users, closes the native solve handle and unlinks/releases the list
-reference. Cleanup closes cursors, generic solve handles, acquired ASTs, then
+reference. The cursor restores any per-solve model limit before letting the
+control accept other operations. Cleanup closes cursors, generic solve handles, acquired ASTs, then
 controls. Native session destruction queues the heap Session for the dedicated
 cleanup worker; it does not run clingo destruction on an ordinary scheduler.
+
+The canonical control identity guards an open managed solve and backend bracket.
+Derived configuration and backend handles follow their parent to that identity.
+The backend scope records its BEAM owner so the next control call can end an
+abandoned bracket. Dispatcher queue limits apply to ordinary jobs. Retirement
+can enqueue at capacity, and session close rejects new jobs before draining
+the active call and closing native resources.
 
 Normal jobs hold `Session.calls`. Short identity/index mutations and every
 cursor-list traversal, insertion and unlink hold `Session.nodes`. Callback
@@ -70,7 +78,7 @@ Never retain an interrupt user count while waiting for `calls`: close holds that
 mutex while draining users. Serializing handle cancellation also protects model
 copying and synchronous yield advancement. Calls that wait for upstream work or
 dispatch callbacks must never hold
-`nodes`. The shutdown abort path holds it only across the pinned clingo 5.8.2
+`nodes`. The shutdown abort path holds it only across the pinned clingo 5.8.3
 nonblocking `control_interrupt` operation (signal 65, not the waiting cancel
 signal). Nested callback jobs execute on their originating C thread without
 reacquiring `Session.calls`.

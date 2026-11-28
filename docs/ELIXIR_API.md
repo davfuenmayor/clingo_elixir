@@ -1,165 +1,128 @@
-# Elixir interface
+# Elixir API
 
-Use ASP text as the modeling language. The library adds ownership and data
-conversion, without a modeling DSL. Generated C adapters and session/pointer
-plumbing are private; use the capability modules described here.
+Use ASP text with `Clingo.solve!/2` for a result or `Clingo.models/2` for a
+lazy stream. Models, symbols, and results are Elixir values that survive
+native cleanup.
 
 ```elixir
-result = Clingo.solve!("{a;b}.", models: :all, symbols: true)
-result.status # :satisfiable, :unsatisfiable or :unknown
+result = Clingo.solve!("{a;b}.", models: :all)
 Enum.map(result.models, & &1.shown)
 
 Clingo.models("{a;b;c}.", models: :all) |> Enum.take(2)
+```
 
-Clingo.with_control([models: :all], fn c ->
-  Clingo.Control.add!(c, "#external enabled. answer :- enabled.")
-  Clingo.Control.ground!(c)
-  Clingo.Control.assign_external!(c, Clingo.Symbol.parse!("enabled"), true)
-  Clingo.Control.solve!(c)
+Both accept `files: [path]` with or without inline ASP. Relative
+`#include` paths resolve against the loaded file. Clingo defaults to one
+model. Use `models: :all` to enumerate all models. The result's
+`exhausted` flag distinguishes a completed search from stopping at a limit.
+A satisfiable model may have an empty `shown` list. For optimization, read
+`cost` and `optimality_proven` from each snapshot.
+
+## Incremental solving
+
+Keep a control when grounding additional parts or changing externals between
+solves.
+
+```elixir
+alias Clingo.Control
+
+Clingo.with_control(fn control ->
+  Control.add!(control, "#external enabled. answer :- enabled.")
+  Control.ground!(control)
+  Control.assign_external!(control, "enabled", true)
+  Control.solve!(control)
 end)
 ```
 
-For file-only jobs, pass options directly: `Clingo.solve!(files: [path], models: :all)`.
-The same form works with `Clingo.models/1` and `Clingo.Ground.to_string!/1`.
-Files and inline ASP can also be combined: `Clingo.solve!(program, files: [path])`.
-Relative `#include` directives resolve against the loaded file as in clingo.
+`with_control` closes its control when the function exits. Close a control
+created by `Control.new!` explicitly. For file input on an existing control,
+use `Control.load!` followed by `Control.ground!`. Mutations return `:ok`
+and native errors raise `Clingo.Error`.
 
-## Supported options
+### Options
 
 | Entry point | Options |
-|---|---|
-| `Control.new!` / `with_control` | `models`, native `arguments`, two-argument `logger`, session limits in `session: [...]` |
-| `Clingo.solve!` / `Clingo.models` | Control options plus `files`, grounding `context`, and solve options below |
-| `Ground.to_string!` | Control options, `files`, `context`, `format: :aspif` (default) or `:reify` |
-| `Control.ground!` | `context: %{binary_name => fn symbol_list -> symbol_or_list end}` |
-| `Control.solve!` | `models`, `assumptions`, `show`, `symbols`, `async`, `collect`, snapshot `on_model` and native solve hooks |
-| `Control.models` / `with_solve!` | `models`, `assumptions`, `show`, `symbols`, `async`, native solve hooks; consume models explicitly |
+| --- | --- |
+| `Control.new!`, `Clingo.with_control` | Native `arguments`, `models`, a two-argument `logger`, and `session: [max_arena: ..., max_queue: ..., max_callbacks: ...]` |
+| `Control.ground!` | `context` maps function names to one-argument Elixir functions |
+| `Control.models`, `Control.with_solve!` | `models`, `assumptions`, `show`, `symbols`, `async`, and native solve hooks |
+| `Control.solve!` | The same solve options plus `collect` and `on_model` |
+| `Clingo.solve!`, `Clingo.models` | Corresponding control, grounding, and solve options plus `files` |
+| `Ground.to_string!` | Control and grounding options plus `files` and `format: :aspif` or `:reify` |
 
-Native solve hooks are `on_model_view`, `on_unsat`, `on_statistics` and
-`on_finish`. `on_model_view` returns `:cont` or `:halt`; the other notification
-hook return values are ignored. `on_statistics` mutations go through the supplied
-views. `on_model` consumes copied snapshots in the solving caller; native hooks
-run in supervised callback workers. `files` is handled by the standalone entry
-points; scoped controls use `Control.load!` explicitly. Unknown/duplicate options and invalid option values raise `ArgumentError` before
-allocation or a solve lease. Stream option validation happens at construction;
-solver errors occur during enumeration.
+Unknown, duplicate, or invalid options raise `ArgumentError`. Streams
+validate options when constructed and report solver failures during enumeration.
 
-The native default is one model. Use `models: :all` to enumerate all models;
-`exhausted` distinguishes completed search from a model limit. SAT with an
-empty shown list is still SAT. Optimization snapshots include cost and proof
-status; intermediate models need not be optimal. `show:` accepts the native
-show bitset or a constant name. `symbols: true` adds decoded symbol structs.
-Models, symbols and result structs survive control closure.
+An existing control's `models:` option lasts for one solve. Set a persistent
+default at construction or with `Configuration.put!(control, ["solve", "models"], "0")`.
+Configuration paths use binary names and zero-based indices. Values are native
+strings.
 
-`Control.new!/1` requires explicit `Control.close/1`; prefer `with_control`.
-Mutation returns `:ok`; native failures raise `Clingo.Error`. `solve!` collects
-snapshots by default. `collect: false` discards them after delivery to
-`on_model: fn snapshot -> :cont | :halt end`. Callback exceptions propagate.
-Grounding context maps use binary function names and functions receiving a
-list of decoded symbols, returning one symbol or a list of symbols.
+`assumptions:` accepts signed program literals or `{symbol, boolean}` pairs.
+`show:` accepts a clingo show constant or bitset. `symbols: true` includes
+decoded symbol structs, while `Model.shown` is ready to display.
+`on_model` receives a copied model in the solving process and returns
+`:cont` or `:halt`. Set `collect: false` to deliver models without storing
+them in the result. Grounding context functions receive a list of symbols and
+return one symbol or a list of symbols.
 
-`Control.models/2` streams on an existing control. Each enumeration takes an
-exclusive solve lease. Finishing, early halt and exceptions close the cursor;
-a killed consumer triggers dispatcher cleanup. Mutation and a second solve
-are rejected while a solve is active. `Control.with_solve!/3` provides explicit
-resume, model, wait, result, last, core and cancellation operations. With
-`async: true`, resume is nonblocking; model retrieval waits for progress.
-Interrupt and cancellation can be requested from another process. Closing an
-owned control interrupts native solving before waiting for cleanup; arbitrary
-Elixir hooks must still return. Close is idempotent. Closed controls raise
-ArgumentError on use.
+### Solve handles and cancellation
 
-Configuration uses explicit binary/index paths and native string values:
-`Configuration.put!(c, ["solve", "models"], "0")`. Statistics snapshots are
-ordinary maps/lists/numbers. The `on_statistics` callback receives two scoped
-writable `Statistics` views. `on_unsat` receives a copied lower-bound list;
-`on_finish` receives a `Result`. Advanced `on_model_view` receives a scoped
-`ModelView` for clause addition and extension; take a snapshot to retain data.
+Only one solve handle may be open per control. Close it before mutating the
+control or opening a backend bracket. Streams close their handles on completion
+or early halt. The dispatcher also handles a consumer process that dies.
 
-`Backend.with_backend/2` brackets begin/end. `Inspection` returns copied
-symbolic/theory atom information. Propagator and observer registrations accept
-hook maps, omit userdata and decode arrays. `View` provides named conveniences
-and a complete scoped operation escape hatch. Propagator decide returns the
-chosen literal; ordinary extension hooks return `:ok`.
+Use `Control.with_solve!` for explicit resume, wait, model, result, last model,
+unsat core, and cancellation. With `async: true`, resume returns before progress
+is available. `SolveHandle.wait!` waits for progress and `model!` can wait for a
+snapshot.
 
-`AST.with_ast/1` owns a session for parsing, named constructors and attribute
-access. Functional updates reconstruct through the constructor, preserving the
-original; postorder walks operate on acquired scoped references. ASTs
-remain native objects and must stay inside their owning session. Use text or
-copied attributes to retain results after closure. No extra AST DSL is added.
+Another process may call `SolveHandle.cancel!` to stop and drain the search. A
+model already in flight may still arrive. Within a native callback, use
+`Control.interrupt!` or return `:halt` from a model hook. Closing an owned control
+interrupts its solve and waits for cleanup, including active Elixir hooks.
+Close is idempotent. Operations on a closed control raise `ArgumentError`.
 
-`Ground.to_string!/2` exports ASPIF or reified facts through clingo's native
-backend. It grounds the source without searching its models, returns copied text,
-and removes its temporary file on errors too. Use `files:` for source paths,
-then `Control.load!` or `Clingo.solve!` for the returned ASPIF/reified text.
-`Dimacs.solve!/2` handles DIMACS CNF and shows true variables as `v(N)`.
+## Extensions
 
-Tutorials use native export and managed solving. Starter encodings remain
-learner exercises; advanced project briefs do not imply implemented applications.
+- `Inspection` copies symbolic and theory atoms. `Statistics` copies statistics
+  into maps, lists, and numbers.
+- `Backend.with_backend/2` builds rules and atoms using program literals. Finish
+  the bracket before solving on the same control.
+- `AST.with_ast/1` scopes parsing and construction. Updates and postorder walks
+  rebuild changed nodes. Keep native nodes within their owning session and copy
+  text or attributes to retain them after close.
+- `Ground.to_string!` exports ASPIF by default or reified ASP facts. It removes
+  temporary output on exit. Pass the resulting text to `Clingo.solve!` or save it
+  and use `Control.load!`.
+- `Dimacs.solve!` translates DIMACS CNF and shows true variables as `v(N)`.
+- `CLI.run!` captures a child process's output. `CLI.run_native!` uses the
+  current process's I/O and provides borrowed controls to its application
+  hooks. `Script.register!` registers global hooks until
+  `Clingo.finalize_scripts/0` permanently ends scripting for the VM.
 
-For specialized applications outside notebooks, `CLI.run!/2` explicitly runs
-a child process and `CLI.run_native!/2` embeds clingo's application hooks with
-process-level I/O. Application/script main hooks receive borrowed controls.
-`Script.register!/2` registers global language hooks until permanent
-`Clingo.finalize_scripts/0`; coordinate this process-wide lifecycle.
+Native solve hooks are `on_model_view`, `on_unsat`, `on_statistics`, and
+`on_finish`. The model view lets you add clauses and extend the model during
+the hook. Use `ModelView.snapshot!` to retain a copy. Return `:cont` or
+`:halt` from that hook. Other solve hooks receive the copied lower bound, two
+writable statistics views, or the result, respectively. Their return values
+are ignored.
 
-Native hooks execute in supervised Elixir workers, with nested native calls
-marshaled back to the original C callback thread. Avoid waiting synchronously
-for ordinary same-session work from a hook. `SolveHandle.cancel!/1` waits for
-search and rejects calls from native hooks; use `Control.interrupt!/1` there
-(or return `:halt` from a model hook). Cross-process cancellation signals first,
-then serializes draining with model copying and close; an in-flight model may
-complete before cancellation takes effect. Callback views expire on return.
-Managed solve-event failures stop continuation and become `Clingo.Error` at the
-next handle operation, including close. The first failure is preserved (up to
-4,095 diagnostic bytes); later events are skipped. This avoids clingo's fatal
-false-return behavior for unsat/statistics/finish events, including async solves.
-Pointer/count/output contracts are internal implementation details.
+Propagator and observer hooks accept maps of functions with userdata omitted.
+`Clingo.View` gives access to scoped propagation and assignment operations.
+The decide hook returns a literal. Other observer and propagator hooks return
+`:ok`.
 
-Managed grounding, solve hooks and copied symbolic/theory inspection release
-transient payloads at operation completion, callback return or native solve-handle
-close. The dispatcher unregisters transient Elixir functions. Copied configuration/
-statistics queries, backend brackets and AST preparation use the same mechanism.
-Persistent observer/propagator/logger registrations survive unrelated operations;
-global scripts remain process-lived. Acquired ASTs survive callback retirement.
+Native hooks run in supervised Elixir workers. Views expire on callback return.
+Calls from a hook go back to the originating native thread. A hook must avoid
+waiting for another process to do ordinary work on the same session. Solve
+hook failures raise `Clingo.Error` at the next handle operation, including close.
 
-Expired identities remain while an escaped pointer or saved cell refers to them,
-so address reuse cannot revive a stale view. BEAM garbage collection releases
-those references; intentionally retaining expired views consumes bookkeeping.
-Explicit internal arena allocations remain session-scoped. There is no need to
-rotate controls merely to reclaim managed transient hooks or inspection cells.
-This does not bound solver memory, BEAM heaps, temporary scratch or total RSS.
+## Memory
 
-`mix run tools/benchmark.exs _build/validation/benchmark.json` records timings and
-wrapper arena reservation after collecting caller/dispatcher/callback-supervisor
-resources. Fixed-quota tests also exercise hundreds of operations without forced
-GC in their loops. Benchmark samples are measurements, not universal performance or memory guarantees.
-
-## Capability map
-
-| Python/upstream concept | Supported Elixir interface |
-|---|---|
-| Control, solve, SolveHandle | Clingo, Control, SolveHandle |
-| Symbol, Model, SolveResult | Symbol, copied Model, Result |
-| Configuration, Statistics | Configuration paths, Statistics snapshots/views |
-| Backend | Backend.with_backend |
-| Symbolic/theory atoms | Inspection |
-| Propagator, Observer | Control.register_propagator!/register_observer!, View |
-| AST construction/transformation | AST.with_ast, constructors, get!/update!/walk! |
-| ASPIF/reification | Ground.to_string! |
-| DIMACS CNF | Dimacs.solve! |
-| Specialized application/options, scripts | CLI, Script (outside notebook workflows) |
-
-`Clingo.API` and `Clingo.Raw` have been removed from the public contract and
-renamed under `Clingo.Internal` without aliases. Migrate control/solve/output
-extraction to the managed modules. `Control.native/1` and root session/pointer
-helpers remain undocumented internals for implementation and regression tests.
-The selected C inventory is in `tools/api_scope.json`, not a promise to expose
-every C declaration.
-
-Symbol semantic fields are authoritative: editing a struct changes formatting
-and encoding together. There is no cached `text` field. Numbers, strings and
-bounds are constructed as copied Elixir data. Formatting delegates to clingo's
-canonical printer in a temporary session (or the current callback session);
-complex formatting still crosses the native boundary. Prefer `Model.shown`
-when only display text is needed rather than decoding/reformatting symbols.
+The wrapper reclaims temporary grounding, inspection, and callback storage.
+Persistent observers, propagators, and loggers live with their control. BEAM
+garbage collection retires escaped view identities.
+Clingo 5 interns symbol strings for the life of the VM. Solver memory, BEAM
+heaps, and temporary scratch sit outside the wrapper arena. See the
+[ownership rules](NATIVE_OWNERSHIP.md) and [ABI guide](API.md).
