@@ -1,7 +1,10 @@
 defmodule ASPCourseRuntimeCheck do
   def run(root, options) do
     copy =
-      Path.join(System.tmp_dir!(), "asp-livebooks-check-#{System.unique_integer([:positive])}")
+      Path.join(
+        System.tmp_dir!(),
+        "asp-livebooks-check-#{System.pid()}-#{System.unique_integer([:positive])}"
+      )
 
     version = Application.spec(:livebook, :vsn) |> to_string()
     unless version == "0.19.9", do: raise("checker requires Livebook 0.19.9, got #{version}")
@@ -11,17 +14,6 @@ defmodule ASPCourseRuntimeCheck do
 
     try do
       File.cp_r!(Path.join(root, "livebooks"), Path.join(copy, "livebooks"))
-
-      for name <- ["mix.exs", "Makefile", "lib", "c_src", "tools", "native"] do
-        File.ln_s!(Path.join(root, name), Path.join(copy, name))
-      end
-
-      paths = Path.wildcard(Path.join(copy, "livebooks/**/*.livemd"))
-
-      paths =
-        if "downloads" in options,
-          do: Enum.filter(paths, &(File.read!(&1) =~ ~r/Course\.(archive|download)\(/)),
-          else: paths
 
       expected_paths = Enum.map(entries, & &1["livebook"]) |> Enum.sort()
 
@@ -34,14 +26,12 @@ defmodule ASPCourseRuntimeCheck do
         do: raise("Livebook inventory differs from the checked working tree")
 
       results =
-        for path <- paths do
+        for %{"livebook" => source, "code_cells" => expected} <- entries,
+            path = Path.join([copy, "livebooks", source]),
+            text = File.read!(path),
+            options == [] or text =~ ~r/Course\.(archive|download)\(/ do
           {notebook, %{warnings: []}} =
-            Livebook.LiveMarkdown.notebook_from_livemd(File.read!(path))
-
-          source = Path.relative_to(path, Path.join(copy, "livebooks"))
-          entry = Enum.find(entries, &(&1["livebook"] == source))
-
-          expected = entry["code_cells"]
+            Livebook.LiveMarkdown.notebook_from_livemd(text)
 
           cells =
             for section <- Livebook.Notebook.all_sections(notebook),

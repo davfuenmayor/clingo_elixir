@@ -15,7 +15,10 @@ defmodule Clingo.Ground do
     format = Keyword.get(opts, :format, :aspif)
 
     directory =
-      Path.join(System.tmp_dir!(), "clingo-ground-#{System.unique_integer([:positive])}")
+      Path.join(
+        System.tmp_dir!(),
+        "clingo-ground-#{System.pid()}-#{System.unique_integer([:positive])}"
+      )
 
     File.mkdir!(directory)
     path = Path.join(directory, "ground")

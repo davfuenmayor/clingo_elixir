@@ -39,15 +39,13 @@ contains its own setup and can be opened independently.
 4. Open [Facts, rules and alternatives](language/01-facts-and-rules.livemd) or
    [Getting started with clingo_elixir](elixir/01-getting-started.livemd).
    Use Livebook's default **Standalone** runtime and choose **Evaluate all**.
-5. Wait for dependency setup to finish. It installs this checkout and Kino
-   0.19.0; the first Kino installation needs network access. The
-   **Preliminaries** cell then runs a real clingo query. A **satisfiable**
+5. Wait for setup to install `clingo_elixir` and Kino from Hex and download
+   the matching native bundle. The **Preliminaries** cell runs a clingo query. A **satisfiable**
    table containing `ready` confirms that setup worked.
 
-Keep notebooks in their repository folders so setup can find the wrapper,
-presentation helper, and lesson inputs. No project-path environment variable
-is needed. The default Standalone runtime must use the Elixir/OTP versions
-above. When using a remote runtime, make the whole checkout available there.
+Keep the `livebooks` directory together so the lessons can find their shared
+helper and input files. For a remote runtime, copy that directory to the
+machine running Livebook and use the Elixir/OTP versions above.
 
 ## Choose a route
 

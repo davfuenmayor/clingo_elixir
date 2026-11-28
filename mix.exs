@@ -92,7 +92,7 @@ defmodule Mix.Tasks.Compile.ClingoElixir do
     {archive, expected, url} =
       case System.get_env("CLINGO_ELIXIR_BUNDLE") do
         nil -> release_bundle!(target)
-        path -> {path, checksum!(path), nil}
+        path -> local_bundle!(path)
       end
 
     files =
@@ -104,18 +104,11 @@ defmodule Mix.Tasks.Compile.ClingoElixir do
 
     header = File.read!("c_src/clingo.h")
 
-    if is_nil(url) and not valid_archive?(archive, expected),
-      do: Mix.raise("Clingo runtime archive checksum mismatch")
-
     if File.read(Path.join(home, ".bundle")) == {:ok, expected} &&
          bundle_valid?(home, files, target, header) do
       {:noop, []}
     else
       download!(url, archive, expected)
-
-      unless valid_archive?(archive, expected),
-        do: Mix.raise("Clingo runtime archive checksum mismatch")
-
       unpack!(archive, home, expected, files, target, header)
       {:ok, []}
     end
@@ -168,13 +161,19 @@ defmodule Mix.Tasks.Compile.ClingoElixir do
     end
   end
 
-  defp checksum!(path) do
+  defp local_bundle!(path) do
     unless File.regular?(path), do: Mix.raise("Clingo bundle not found at #{path}")
 
-    case File.read(path <> ".sha256") do
-      {:ok, digest} -> String.trim(digest)
-      {:error, _} -> Mix.raise("Keep the .sha256 checksum beside the Clingo bundle at #{path}")
-    end
+    expected =
+      case File.read(path <> ".sha256") do
+        {:ok, digest} -> String.trim(digest)
+        {:error, _} -> Mix.raise("Keep the .sha256 checksum beside the Clingo bundle at #{path}")
+      end
+
+    unless valid_archive?(path, expected),
+      do: Mix.raise("Clingo runtime archive checksum mismatch")
+
+    {path, expected, nil}
   end
 
   defp release_bundle!(target) do

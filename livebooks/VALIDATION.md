@@ -23,14 +23,16 @@ every Hanoi plan, workload arithmetic, bike configurations and Latin squares.
 Expected-answer JSON stores sorted shown atom sets, search completion and optional
 proven optimal costs; see [answer conventions](README.md#exercise-files-and-expected-answers).
 
-The cell checker evaluates each lesson twice in one VM, retaining its aliases
-and bindings between cells as Livebook does. It separates examples,
+The cell checker uses the local wrapper checkout and evaluates each lesson
+twice in one VM, retaining aliases and bindings between cells. It separates examples,
 expected errors, pending exercises and cleanup. It exercises actual Kino archive
 download events and checks their bytes after workspace deletion. Its report is
 `_build/validation/livebook-cells.json`.
 
-The runtime checker owns an isolated Livebook server, imports disposable copies
-and evaluates fresh sessions. It rejects parser warnings, executable-language
+The runtime checker starts an isolated Livebook server and evaluates disposable
+copies in fresh sessions. Setup installs the wrapper from Hex as it does for
+readers. Pass `downloads` to check just the lessons with downloads.
+The checker rejects parser warnings, executable-language
 changes, errors, interruptions, aborted cells and timeouts, then closes each session
 and stops the server. Its report is `_build/validation/livebook-runtime.json`.
 

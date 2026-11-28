@@ -17,7 +17,7 @@ defmodule Clingo.CLI do
       System.cmd(
         executable(),
         arguments,
-        Keyword.take(opts, [:cd, :env]) ++ [stderr_to_stdout: true]
+        [{:stderr_to_stdout, true} | opts]
       )
 
     if code not in [0, 10, 20, 30],

@@ -84,8 +84,8 @@ configuration lesson demonstrates the ordinary model-set comparison.
 Follow the [launch guide](intro.livemd), then choose **Evaluate all** in any
 lesson using the default **Standalone** runtime. Setup needs Elixir 1.20.x /
 OTP 29+ and a [platform with an available bundle](../README.md#platforms-and-installation).
-It installs this checkout and Kino 0.19.0; no compiler, clingo installation,
-or path configuration is needed. The first Kino installation needs network access.
+Setup installs `clingo_elixir` and Kino from Hex and downloads the matching
+native bundle. The first setup needs network access.
 
 Every lesson starts with an **Introduction** and **Preliminaries**. The latter
 runs a real query and displays `ready`, so you can confirm setup before starting

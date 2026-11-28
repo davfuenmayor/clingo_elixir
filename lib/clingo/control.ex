@@ -129,9 +129,11 @@ defmodule Clingo.Control do
 
   def solve!(c, opts \\ []) do
     Clingo.Options.solve(opts)
+    collect? = Keyword.get(opts, :collect, true)
+    on_model = Keyword.get(opts, :on_model)
 
     with_cursor(c, opts, fn handle ->
-      models = collect(handle, opts, [])
+      models = collect(handle, collect?, on_model, [])
       %{Clingo.SolveHandle.result!(handle) | models: models}
     end)
   end
@@ -207,17 +209,17 @@ defmodule Clingo.Control do
     )
   end
 
-  defp collect(h, opts, acc) do
+  defp collect(h, collect?, on_model, acc) do
     case Clingo.SolveHandle.next!(h) do
       nil ->
         Enum.reverse(acc)
 
       model ->
-        acc = if Keyword.get(opts, :collect, true), do: [model | acc], else: acc
+        acc = if collect?, do: [model | acc], else: acc
 
-        case if(fun = Keyword.get(opts, :on_model), do: fun.(model), else: :cont) do
+        case if(on_model, do: on_model.(model), else: :cont) do
           :cont ->
-            collect(h, opts, acc)
+            collect(h, collect?, on_model, acc)
 
           :halt ->
             Clingo.SolveHandle.cancel!(h)

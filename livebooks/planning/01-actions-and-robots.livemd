@@ -13,9 +13,8 @@ Model change over a finite horizon, validate complete Hanoi plans, and extend th
 
 Use a local Livebook **Standalone** runtime with Elixir 1.20 / OTP 29 on a
 [platform with an available bundle](../../README.md#platforms-and-installation).
-The setup cell installs this checkout, its bundled clingo runtime, and Kino.
-No separate clingo installation, compiler, or environment variables are needed.
-The first Kino installation needs network access; the examples use local data.
+Setup installs Clingo's Elixir wrapper and Kino from Hex and downloads the
+matching native bundle. The examples use local data.
 
 Choose **Evaluate all**, or evaluate cells in order from the top. Worked examples
 check their stated answers; update those checks when editing ASP. Exercise
