@@ -1,5 +1,7 @@
 # clingo_elixir
 
+[![Native Clingo builds](https://github.com/davfuenmayor/clingo_elixir/actions/workflows/native.yml/badge.svg?branch=main)](https://github.com/davfuenmayor/clingo_elixir/actions/workflows/native.yml)
+
 An Elixir NIF for [clingo](https://potassco.org/clingo/). Write ASP and get
 copied Elixir models back.
 

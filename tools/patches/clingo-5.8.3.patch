@@ -462,3 +462,18 @@ index cb80dda..e853dac 100644
      using namespace Gringo;
      logger_.enable(Warnings::OperationUndefined, !opts.wNoOperationUndefined);
      logger_.enable(Warnings::AtomUndefined, !opts.wNoAtomUndef);
+diff --git a/libclingo/src/control.cc b/libclingo/src/control.cc
+index 41b9b06..e9f586b 100644
+--- a/libclingo/src/control.cc
++++ b/libclingo/src/control.cc
+@@ -211,6 +211,10 @@ char const *clingo_version_string() noexcept { return CLINGO_VERSION_STRING; }
+
+ extern "C" void clingo_set_error(clingo_error_t code, char const *message) {
+     g_lastCode = code;
++    if (message == nullptr) {
++        g_lastException = nullptr;
++        return;
++    }
+     try {
+         g_lastException = std::make_exception_ptr(std::runtime_error(message));
+     } catch (...) {

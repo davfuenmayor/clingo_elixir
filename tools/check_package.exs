@@ -33,8 +33,17 @@ unless options == ["--source-only"] do
   IO.puts("Loading the Clingo NIF and checking its version")
   {5, 8, 3} = Clingo.version()
 
-  IO.puts("Solving a fact")
-  %{status: :satisfiable, models: [%{shown: ["a"]}]} = Clingo.solve!("a.")
+  IO.puts("Opening a control")
+
+  Clingo.with_control(fn control ->
+    IO.puts("Adding a fact")
+    :ok = Clingo.Control.add!(control, "a.")
+    IO.puts("Grounding the fact")
+    :ok = Clingo.Control.ground!(control)
+    IO.puts("Solving the grounded fact")
+    %{status: :satisfiable, models: [%{shown: ["a"]}]} = Clingo.Control.solve!(control)
+    IO.puts("Closing the control")
+  end)
 
   IO.puts("Solving with a grounding callback")
 
